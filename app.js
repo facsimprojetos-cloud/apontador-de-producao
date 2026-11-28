@@ -1,7 +1,7 @@
 /* FACSIM Apontador — interface conectada ao Supabase Auth e funções RPC protegidas por RLS. */
 (() => {
 'use strict';
-const NAMES = {tv:'Painel para TV',bonificacao:'Bonificação',lancamentos:'Apontamentos',funcionarios:'Funcionários',estrutura:'Estrutura da fábrica',produtos:'Produtos e operações',niveis:'Níveis e tempos',config:'Configurações',acessos:'Gestão de acessos',importar:'Importar planilha'};
+const NAMES = {corte:'Corte e lotes',tv:'Painel para TV',bonificacao:'Bonificação',lancamentos:'Apontamentos',funcionarios:'Funcionários',estrutura:'Estrutura da fábrica',produtos:'Produtos e operações',niveis:'Níveis e tempos',config:'Configurações',acessos:'Gestão de acessos',importar:'Importar planilha'};
 /* Sub-abas exibidas no cabeçalho de cada página. */
 const SUBS = {
  lancamentos:[['novo','Apontar'],['historico','Histórico'],['ausencias','Ausências'],['horarios','Horários e jornada']],
@@ -87,7 +87,7 @@ document.addEventListener('drop',ev=>{if(ordDrag)ev.preventDefault()});
 document.addEventListener('dragend',()=>{if(!ordDrag)return;ordDrag.classList.remove('dragging');ordDrag=null;ordRenumerar();});
 const btnNew=(what,label)=>`<button class="btn btn-primary" data-action="${what}" data-edit>＋ ${label}</button>`;
 const td=(label,content,cls='')=>`<td data-label="${esc(label)}"${cls?` class="${cls}"`:''}>${content}</td>`;
-function pageMarkup(){switch(page){case 'tv':return window.GUT_TV?window.GUT_TV.template(data):'<p>Painel de TV indisponível. Recarregue a página.</p>';case 'lancamentos':return lancamentos();case 'funcionarios':return funcionarios();case 'estrutura':return estrutura();case 'produtos':return produtos();case 'niveis':return niveis();case 'config':return config();case 'bonificacao':return bonificacao();case 'acessos':return acessos();case 'importar':return importar();default:return lancamentos()}}
+function pageMarkup(){switch(page){case 'tv':return window.GUT_TV?window.GUT_TV.template(data):'<p>Painel de TV indisponível. Recarregue a página.</p>';case 'lancamentos':return lancamentos();case 'funcionarios':return funcionarios();case 'estrutura':return estrutura();case 'produtos':return produtos();case 'niveis':return niveis();case 'config':return config();case 'bonificacao':return bonificacao();case 'acessos':return acessos();case 'importar':return importar();case 'corte':return cortePagina();default:return lancamentos()}}
 
 function renderLogin(message=''){
  window.GUT_TV?.stop();document.body.classList.remove('tv-page');
@@ -170,6 +170,7 @@ function render(){
  document.body.classList.toggle('tv-page',page==='tv');
  document.body.classList.toggle('read-only',!canEdit());
  document.body.classList.toggle('is-admin',data.perfil==='admin');
+ document.body.classList.toggle('usa-corte',!!data.usaCorte);
  $main.innerHTML=pageMarkup();
  $('#breadcrumb').textContent=NAMES[page]||'Apontamentos';
  const bc=$('#bcEmpresa');if(bc)bc.textContent=data.empresa?.nome||'FACSIM';
@@ -228,7 +229,7 @@ async function excluirApontamento(id){
  catch(e){toast('Não foi possível excluir: '+(e.message||String(e)));}
  finally{lancBusy=false;}
 }
-function tableApontamentos(rows){return `<div class="table-wrap"><table class="table table-cards"><thead><tr><th>Data</th><th>Funcionário</th><th>Setor / Grupo</th><th>Produto / Processo</th><th>Período</th><th>Meta</th><th>Realizado</th><th>Eficiência</th>${canEdit()?'<th></th>':''}</tr></thead><tbody>${rows.length?rows.map(l=>{const person=byId('funcionarios',l.funcionario),product=byId('produtos',l.produto),proc=byId('processos',l.processo),eff=l.metaSnapshot?l.realizado*100/l.metaSnapshot:null;return `<tr>${td('Data',esc(fDate(l.data)))}${td('Funcionário',esc(person?.nome||l.funcionario),'strong card-title')}${td('Setor / Grupo',`<strong>${esc(l.setorNomeHistorico||byId('setores',l.setor)?.nome||'—')}</strong><small class="cell-sub">${esc(l.grupoNomeHistorico||byId('grupos',l.grupo)?.nome||'Sem grupo')}</small>`)}${td('Produto / Processo',`<b>${esc(product?.nome||l.produto)}</b><small class="cell-sub">${esc(proc?.nome||l.processo)}${isFinished(l)?' · <span class="final-flag">FINAL</span>':''}</small>${qualBadge(l)}`,'card-wide')}${td('Período',`${esc(l.inicio)}–${esc(l.fim)}`,'num')}${td('Meta',fNum(l.metaSnapshot),'num')}${td('Realizado',fNum(l.realizado),'strong num')}${td('Eficiência',effPill(eff),'num')}${canEdit()?td('Ações',btnLanc(l.id),'lanc-cell'):''}</tr>`}).join(''):`<tr><td colspan="9" class="empty-row">Nenhum lançamento no filtro selecionado.</td></tr>`}</tbody></table></div>`}
+function tableApontamentos(rows){return `<div class="table-wrap"><table class="table table-cards"><thead><tr><th>Data</th><th>Funcionário</th><th>Setor / Grupo</th><th>Produto / Processo</th><th>Período</th><th>Meta</th><th>Realizado</th><th>Eficiência</th>${canEdit()?'<th></th>':''}</tr></thead><tbody>${rows.length?rows.map(l=>{const person=byId('funcionarios',l.funcionario),product=byId('produtos',l.produto),proc=byId('processos',l.processo),eff=l.metaSnapshot?l.realizado*100/l.metaSnapshot:null;return `<tr>${td('Data',esc(fDate(l.data)))}${td('Funcionário',esc(person?.nome||l.funcionario),'strong card-title')}${td('Setor / Grupo',`<strong>${esc(l.setorNomeHistorico||byId('setores',l.setor)?.nome||'—')}</strong><small class="cell-sub">${esc(l.grupoNomeHistorico||byId('grupos',l.grupo)?.nome||'Sem grupo')}</small>`)}${td('Produto / Processo',`<b>${esc(product?.nome||l.produto)}</b><small class="cell-sub">${esc(proc?.nome||l.processo)}${isFinished(l)?' · <span class="final-flag">FINAL</span>':''}</small>${qualBadge(l)}${loteBadge(l)}`,'card-wide')}${td('Período',`${esc(l.inicio)}–${esc(l.fim)}`,'num')}${td('Meta',fNum(l.metaSnapshot),'num')}${td('Realizado',fNum(l.realizado),'strong num')}${td('Eficiência',effPill(eff),'num')}${canEdit()?td('Ações',btnLanc(l.id),'lanc-cell'):''}</tr>`}).join(''):`<tr><td colspan="9" class="empty-row">Nenhum lançamento no filtro selecionado.</td></tr>`}</tbody></table></div>`}
 function selectOpts(collection,sel='',all=false,label='Todos'){const ar=data[collection]||[];return `${all?`<option value="">${label}</option>`:''}${ar.map(o=>`<option value="${esc(o.id)}" ${String(o.id)===String(sel)?'selected':''}>${esc(o.nome)}</option>`).join('')}`}
 
 /* ===================== GESTÃO DE ACESSOS ===================== */
@@ -585,7 +586,7 @@ function historico(){
 }
 
 /* --- Apontamento: produção, ausência e ausência coletiva --- */
-const novoEntry=(d)=>({modo:'producao',data:d||todayLocal(),funcionario:'',produto:'',roteiro:'',slot:'',inicio:'',fim:'',custom:false,realizado:'',
+const novoEntry=(d)=>({volumes:[],modo:'producao',data:d||todayLocal(),funcionario:'',produto:'',roteiro:'',slot:'',inicio:'',fim:'',custom:false,realizado:'',
  ausTipo:'falta',ausInicio:'',ausFim:'',motivo:'',colSetor:'',colInicio:'',colFim:'',consTipo:'proprio',consDe:'',consPecas:''});
 const modoProd=m=>m==='producao'||m==='conserto';
 let entry=novoEntry();
@@ -657,7 +658,7 @@ function dayList(){
  return `<div class="section-head"><div><h3 class="section-title">${esc(first(person?.nome)||'Funcionário')} · ${esc(fDate(entry.data))}</h3><p class="section-sub">${rows.length} apontamento(s) · ${fNum(t.realizado)} peças · ${pct(t.eff)}${minAus?' · ausente '+hhmm(minAus):''}</p></div></div>`+
  (itens.length?`<div class="day-list">${itens.map(it=>{
   if(it.k==='a'){const a=it.a;return `<div class="day-row aus-row"><span class="day-hour">${esc(a.inicio)}–${esc(a.fim)}</span><span class="day-op">${esc(AUS_LABEL[a.tipo]||'Ausência')}${a.motivo&&a.motivo!==AUS_LABEL[a.tipo]?' · '+esc(a.motivo):''}<small>${hhmm(a.minutos)} sem produção${a.tipo==='falta'?' · entrou nas faltas da bonificação':''}</small></span><span></span>${a.tipo==='coletiva'?'<span class="pill grey">coletiva</span>':`<button type="button" class="text-btn danger-btn" data-edit data-action="aus-excluir" data-id="${esc(a.id)}">Excluir</button>`}</div>`}
-  const l=it.l,eff=l.metaSnapshot?l.realizado*100/l.metaSnapshot:null;return `<div class="day-row"><span class="day-hour">${esc(l.inicio)}–${esc(l.fim)}</span><span class="day-op">${esc(byId('processos',l.processo)?.nome||'—')}<small>${esc(byId('produtos',l.produto)?.nome||'')}</small>${qualBadge(l)}</span><span class="day-qty">${fNum(l.realizado)}<small>/ ${fNum(l.metaSnapshot)}</small></span>${effPill(eff)}${btnLanc(l.id)}</div>`}).join('')}</div>`
+  const l=it.l,eff=l.metaSnapshot?l.realizado*100/l.metaSnapshot:null;return `<div class="day-row"><span class="day-hour">${esc(l.inicio)}–${esc(l.fim)}</span><span class="day-op">${esc(byId('processos',l.processo)?.nome||'—')}<small>${esc(byId('produtos',l.produto)?.nome||'')}</small>${qualBadge(l)}${loteBadge(l)}</span><span class="day-qty">${fNum(l.realizado)}<small>/ ${fNum(l.metaSnapshot)}</small></span>${effPill(eff)}${btnLanc(l.id)}</div>`}).join('')}</div>`
  :'<p class="muted-small day-empty">Nenhum apontamento deste funcionário nesta data.</p>');
 }
 function funcOptions(){return '<option value="">Selecione o funcionário</option>'+activeEmployees().map(f=>`<option value="${esc(f.id)}" ${f.id===entry.funcionario?'selected':''}>${esc(f.nome)}</option>`).join('')}
@@ -699,7 +700,7 @@ function apontar(){
  </div>`;
  }else if(modo==='producao'){
   if(!data.produtos.length)body='<div class="notice">Cadastre produtos com operações antes de apontar produção.</div>';
-  else body=`<div class="entry-grid">${dataField}${funcField}
+  else body=`${bipeBar()}<div class="entry-grid">${dataField}${funcField}
   <div class="field"><label for="entryProduto">Produto</label><select class="select" id="entryProduto" required><option value="">Selecione o produto</option>${cadAtivos(data.produtos).map(p=>`<option value="${esc(p.id)}" ${p.id===entry.produto?'selected':''}>${esc(p.nome)}</option>`).join('')}</select></div>
   <div class="field"><label for="entryRoteiro">Operação</label><select class="select" id="entryRoteiro" required ${entry.produto?'':'disabled'}>${routeOptions()}</select></div>
  </div>
@@ -710,7 +711,7 @@ function apontar(){
    <small class="muted-small">Use para períodos quebrados ou duas operações na mesma hora.</small>
   </div></div>
  <div class="entry-bottom">
-  <div class="field qty-field"><label for="entryRealizado">Peças realizadas</label><input class="input qty-input" type="number" inputmode="numeric" min="0" step="1" id="entryRealizado" value="${esc(entry.realizado)}" placeholder="0" required></div>
+  <div class="field qty-field"><label for="entryRealizado">Peças realizadas</label><input class="input qty-input" type="number" inputmode="numeric" min="0" step="1" id="entryRealizado" value="${esc(entry.realizado)}" placeholder="0" required ${(entry.volumes||[]).length?'readonly title="Soma das peças dos volumes bipados"':''}></div>
   <div class="entry-preview" id="entryPreview"></div>
   <button type="submit" class="btn btn-primary entry-submit">Registrar apontamento</button>
  </div>`;
@@ -798,7 +799,7 @@ async function submitEntry(ev){
    const total=Number(entry.realizado);
    if(entry.realizado===''||!Number.isInteger(total)||total<0)throw Error('Peças realizadas devem ser um número inteiro (0 ou mais).');
    if(button){button.disabled=true;button.textContent='Gravando...'}
-   const resEntry=await window.GUT_API.save('entry',{data:entry.data,funcionario:entry.funcionario,produto:entry.produto,processo:route.processo,roteiro:route.id,inicio:entry.inicio,fim:entry.fim,realizado:total});
+   const resEntry=await window.GUT_API.save('entry',{data:entry.data,funcionario:entry.funcionario,produto:entry.produto,processo:route.processo,roteiro:route.id,inicio:entry.inicio,fim:entry.fim,realizado:total,volumes:(entry.volumes||[]).map(x=>({id:x.id,quantidade:Number(x.q)||0}))});
    if(route.qualidade&&resEntry?.id)abrirQualidadeDepois=resEntry.id;
    msg=`Apontamento registrado: ${first(byId('funcionarios',entry.funcionario)?.nome)} · ${hourLabel(entry.inicio,entry.fim)} · ${fNum(total)} peças.`;
   }else if(entry.modo==='conserto'){
@@ -1077,7 +1078,9 @@ function config(){return title('Configurações','Integração com Supabase, seg
  '<div class="config-fact"><span>Usuário</span><b>'+esc(authorizedEmail||'Autenticado')+'</b></div>'+
  '<div class="config-fact"><span>Perfil</span><b>'+esc(data.perfil||'—')+'</b></div></div>'+
  '<div class="separator"></div><p>Use o botão abaixo para sincronizar todos os cadastros e apontamentos.</p>'+
- '<button class="btn btn-primary" data-action="sincronizar">↻ Atualizar dados do Supabase</button></section>';
+ '<button class="btn btn-primary" data-action="sincronizar">↻ Atualizar dados do Supabase</button></section>'+
+ '<section class="card config-block"><h3>Corte e lotes</h3><p>Lance o corte com OP e peças, gere o lote do mês (ex.: <b>01-11-26</b>) dividido em volumes com etiqueta QR e bipe os volumes no apontamento para dar baixa por operação.</p>'+
+ (data.perfil==='admin'?'<label class="switch-row"><input type="checkbox" data-action="cfg-corte-toggle" '+(data.usaCorte?'checked':'')+'> <span><b>Usar corte</b><small>'+(data.usaCorte?'Ligado: menu “Corte e lotes” e bipe no apontamento.':'Desligado.')+'</small></span></label>':'<p class="muted-small">'+(data.usaCorte?'Ligado nesta empresa.':'Desligado nesta empresa. Peça a um administrador para ligar.')+'</p>')+'</section>';
 }
 
 /* ===================== BONIFICAÇÃO ===================== */
@@ -1337,7 +1340,7 @@ function bonusCsv(){
 function selectField(name,label,arr,sel,required=true){return `<div class="field"><label for="${name}">${label}</label><select class="select" id="${name}" name="${name}" ${required?'required':''}>${!required?'<option value="">Selecione...</option>':''}${arr.map(x=>`<option value="${esc(x.id)}" ${String(sel)===String(x.id)?'selected':''}>${esc(x.nome)}</option>`).join('')}</select></div>`}
 const inputField=(name,label,type='text',val='',extra='')=>`<div class="field"><label for="${name}">${label}</label><input class="input" type="${type}" name="${name}" id="${name}" value="${esc(val)}" ${extra} required></div>`;
 function showModal(head,subtitle,body,submit='Salvar',modalType='generic',size=''){ $('#overlay').classList.remove('hidden');$('#modal').classList.remove('hidden');$('#overlay').setAttribute('aria-hidden','false');$('#modal').innerHTML=`<div class="modal ${size}"><div class="modal-top"><div><h2>${head}</h2><p>${subtitle}</p></div><button class="icon-button" data-action="fechar-modal" aria-label="Fechar">×</button></div><form id="modalForm" data-type="${esc(modalType)}" data-submit-label="${esc(submit)}"><div class="modal-body">${body}</div><div class="modal-footer"><button type="button" class="btn" data-action="fechar-modal">Cancelar</button><button type="submit" class="btn btn-primary">${submit}</button></div></form></div>`;$('#modal').querySelector('input,select,button')?.focus() }
-function closeModal(){$('#overlay').classList.add('hidden');$('#modal').classList.add('hidden');$('#overlay').setAttribute('aria-hidden','true');$('#modal').innerHTML=''}
+function closeModal(){if(typeof camParar==='function')camParar();$('#overlay').classList.add('hidden');$('#modal').classList.add('hidden');$('#overlay').setAttribute('aria-hidden','true');$('#modal').innerHTML=''}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._timer);toast._timer=setTimeout(()=>t.classList.remove('show'),3600)}
 
 function employeeGroupOptions(setor,sel=''){
@@ -1465,6 +1468,8 @@ async function handleSubmit(ev){
   catch(e){toast('Não foi possível salvar: '+(e.message||String(e)));if(button){button.disabled=false;button.textContent=form.dataset.submitLabel||'Salvar'}}
   return;
  }
+ if(String(formType).startsWith('corte_')){await corteSubmit(form,formType,button);return;}
+ if(formType==='cam_fechar'){camParar();closeModal();return;}
  if(formType==='edit_lanc'){
    const fd=new FormData(form),payload={};fd.forEach((v,k)=>{payload[k]=String(v).trim()});
    try{
@@ -1610,7 +1615,7 @@ function action(name,el){
  case 'salvar-nivel-salario':{const v=$('#nsal-'+id)?.value;if(v!==''&&!(Number(v)>=0)){toast('Informe um salário válido.');break;}bonusSaveAndReload('nivel_salario',{nivel:id,salario:v===''?null:Number(v)},v===''?'Salário do nível removido.':'Salário básico do nível salvo.');break;}
  case 'salvar-salario':{const v=$('#sal-'+id)?.value;if(v===''||!(Number(v)>=0)){toast('Informe um salário válido.');break;}bonusSaveAndReload('salario',{funcionario:id,salario:Number(v),desde:bonusMes+'-01',nivel:$('#snv-'+id)?.value||null},'Salário salvo a partir de '+mesLabel(bonusMes)+'.');break;}
  case 'falta-excluir':if(el.dataset.confirm!=='1'){el.dataset.confirm='1';el.textContent='Confirmar exclusão';setTimeout(()=>{if(el.isConnected){el.dataset.confirm='';el.textContent='Excluir'}},4000);break;}bonusSaveAndReload('falta_excluir',{id},'Falta excluída.');break;
- default:if(!accClick(name,el))qualClick(name,el);break;
+ default:if(!corteAcao(name,el)&&!accClick(name,el))qualClick(name,el);break;
  }
 }
 document.addEventListener('click',ev=>{
@@ -1657,8 +1662,8 @@ document.addEventListener('change',ev=>{const t=ev.target;
  if(t.id==='colSetor'){entry.colSetor=t.value;render();}
  if(t.id==='ausMes'&&t.value){ausMes=t.value;render();}
  if(jornadaInput(t))return;
- if(t.id==='entryProduto'){entry.produto=t.value;entry.roteiro='';refreshEntry({route:true});}
- if(t.id==='entryRoteiro'){entry.roteiro=t.value;refreshEntry();}
+ if(t.id==='entryProduto'){if((entry.volumes||[]).length){entry.volumes=[];entry.realizado='';toast('Os volumes bipados foram retirados porque o produto mudou.');}entry.produto=t.value;entry.roteiro='';if(usaCorte())render();else refreshEntry({route:true});}
+ if(t.id==='entryRoteiro'){entry.roteiro=t.value;if((entry.volumes||[]).length)render();else refreshEntry();}
  if(t.id==='entryInicio'||t.id==='entryFim'){entry[t.id==='entryInicio'?'inicio':'fim']=t.value;refreshEntry();}
  if(t.id==='nivFuncionario'){nivFunc=t.value;render();}
  if(t.id==='rotProduto'){rotProd=t.value;render();}
@@ -1695,5 +1700,339 @@ $('#toggleSidebar').addEventListener('click',()=>setNavCollapsed(!document.body.
 try{if(localStorage.getItem('gut_nav_collapsed')==='1')setNavCollapsed(true)}catch(_){}
 $('#closeMenu').addEventListener('click',()=>$('#sidebar').classList.remove('open'));
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape')closeModal()});
+/* =====================================================================
+   CORTE E LOTES — lote do mês (NN-MM-AA) dividido em volumes com QR.
+   Usa os globais do app (data, entry, esc, byId, fNum, fDate, toast...).
+   Carregado antes do app.js; as funções só rodam depois que tudo carregou.
+   ===================================================================== */
+let corteForm = { op: '', produto: '', data: '', total: '', porVol: '', vols: [] };
+let corteFiltro = 'abertos', corteBusca = '';
+const JSQR_LIB = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
+
+/* ---------- dados ---------- */
+const usaCorte = () => !!data.usaCorte;
+const cortesLista = () => data.cortes || [];
+function volumeIndex() {
+  const m = new Map();
+  cortesLista().forEach(c => (c.volumes || []).forEach(v => m.set(String(v.id), { v, c })));
+  return m;
+}
+const normCod = s => String(s || '').trim().toUpperCase().replace(/\s+/g, '').replace(/^.*[\/|:]/, '');
+function acharVolume(codigo) {
+  const k = normCod(codigo);
+  for (const c of cortesLista()) for (const v of (c.volumes || [])) if (String(v.codigo).toUpperCase() === k) return { v, c };
+  return null;
+}
+/* baixa: quanto de cada volume já passou em cada operação (roteiro) */
+function baixas() {
+  const lanc = new Map((data.lancamentos || []).map(l => [String(l.id), l]));
+  const porVolRot = new Map(), porLanc = new Map();
+  (data.loteMov || []).forEach(m => {
+    const l = lanc.get(String(m.l)); if (!l) return;
+    const k = m.v + '|' + l.roteiro;
+    porVolRot.set(k, (porVolRot.get(k) || 0) + Number(m.q || 0));
+    if (!porLanc.has(String(m.l))) porLanc.set(String(m.l), []);
+    porLanc.get(String(m.l)).push(m);
+  });
+  return { porVolRot, porLanc };
+}
+let _bx = null, _bxKey = '';
+function bx() { const k = (data.loteMov || []).length + ':' + (data.lancamentos || []).length; if (!_bx || k !== _bxKey) { _bx = baixas(); _bxKey = k; } return _bx; }
+const feitoVolRot = (volId, rotId) => bx().porVolRot.get(volId + '|' + rotId) || 0;
+function rotaCorte(c) {
+  const ativos = routeOf(c.produto);
+  // operações que já têm baixa mas saíram do roteiro continuam aparecendo
+  const extra = (data.roteiro || []).filter(r => r.produto === c.produto && r.ativo === false && (c.volumes || []).some(v => feitoVolRot(v.id, r.id) > 0));
+  return [...ativos, ...extra].sort((a, b) => (a.etapa || 0) - (b.etapa || 0));
+}
+const rotFinal = c => rotaCorte(c).find(r => r.final) || null;
+function resumoCorte(c) {
+  const rota = rotaCorte(c), fin = rotFinal(c);
+  const ops = rota.map(r => {
+    const feito = (c.volumes || []).reduce((s, v) => s + feitoVolRot(v.id, r.id), 0);
+    const exc = (c.volumes || []).some(v => feitoVolRot(v.id, r.id) > v.quantidade);
+    return { r, feito, falta: Math.max(0, c.quantidade - feito), excesso: Math.max(0, feito - c.quantidade), volExcedido: exc };
+  });
+  const algum = ops.some(o => o.feito > 0);
+  const opFin = fin ? ops.find(o => o.r.id === fin.id) : null;
+  const prontas = opFin ? opFin.feito : null;
+  let status = 'novo', rotulo = 'Não iniciado';
+  if (ops.some(o => o.excesso > 0 || o.volExcedido)) { status = 'excesso'; rotulo = 'Passou do cortado'; }
+  else if (opFin && opFin.feito >= c.quantidade) { status = 'ok'; rotulo = 'Finalizado'; }
+  else if (algum) { status = 'andamento'; rotulo = 'Em produção'; }
+  if (status === 'excesso' && opFin && opFin.feito >= c.quantidade) rotulo = 'Finalizado com excesso';
+  return { ops, fin, prontas, status, rotulo, aberto: !(opFin && opFin.feito >= c.quantidade) };
+}
+function proximoLote(dataStr) {
+  const d = (dataStr || todayLocal()).slice(0, 10), mm = d.slice(5, 7), yy = d.slice(2, 4);
+  const seq = cortesLista().filter(c => String(c.data).slice(0, 7) === d.slice(0, 7))
+    .reduce((m, c) => Math.max(m, parseInt(String(c.numero).slice(0, String(c.numero).indexOf('-')), 10) || 0), 0) + 1;
+  return String(seq).padStart(2, '0') + '-' + mm + '-' + yy;
+}
+function dividirVolumes(total, por) {
+  total = parseInt(total, 10); por = parseInt(por, 10);
+  if (!(total > 0)) return [];
+  if (!(por > 0) || por >= total) return [total];
+  const n = Math.min(500, Math.ceil(total / por)), out = [];
+  for (let i = 0; i < n; i++) out.push(i < n - 1 ? por : total - por * (n - 1));
+  return out;
+}
+
+/* ---------- página Corte ---------- */
+function cortePagina() {
+  if (!usaCorte()) return title('Corte e lotes', 'Lance o corte, imprima as etiquetas e acompanhe a baixa.') +
+    `<div class="card placeholder"><h3>O corte está desligado nesta empresa</h3><p>Um administrador pode ligar em <b>Configurações → Usar corte</b>.</p>${data.perfil === 'admin' ? '<button class="btn btn-primary" data-action="cfg-corte" data-on="1">Ligar o corte agora</button>' : ''}</div>`;
+  if (!corteForm.data) corteForm.data = todayLocal();
+  const prods = cadAtivos(data.produtos);
+  const vols = corteForm.vols.length ? corteForm.vols : dividirVolumes(corteForm.total, corteForm.porVol);
+  const soma = vols.reduce((s, q) => s + (Number(q) || 0), 0);
+  const novo = !canEdit() ? '' : `<section class="card corte-novo">
+   <div class="section-head"><div><h3 class="section-title">Novo corte</h3><p class="section-sub">Gera o lote <b class="lote-prox">${esc(proximoLote(corteForm.data))}</b> com as etiquetas dos volumes.</p></div></div>
+   <form id="corteForm" data-type="corte_novo" class="corte-form" novalidate>
+    <div class="corte-grid">
+     <div class="field"><label for="cOp">OP</label><input class="input" id="cOp" name="op" value="${esc(corteForm.op)}" placeholder="Ex.: 4587" required autocomplete="off"></div>
+     <div class="field"><label for="cProd">Produto</label><select class="select" id="cProd" name="produto" required><option value="">Selecione o produto</option>${prods.map(p => `<option value="${esc(p.id)}" ${p.id === corteForm.produto ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div>
+     <div class="field"><label for="cData">Data do corte</label><input class="input" type="date" id="cData" name="data" value="${esc(corteForm.data)}" required></div>
+     <div class="field"><label for="cTotal">Peças cortadas</label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cTotal" name="total" value="${esc(corteForm.total)}" placeholder="0" required></div>
+     <div class="field"><label for="cPor">Peças por volume <span class="muted-small">(opcional)</span></label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cPor" name="porVol" value="${esc(corteForm.porVol)}" placeholder="Tudo em 1 volume"></div>
+    </div>
+    ${vols.length ? `<div class="vol-preview"><div class="vol-preview-head"><b>${vols.length} volume(s)</b><span>${fNum(soma)} peças${corteForm.total && soma !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''}</span><small class="muted-small">Ajuste a quantidade de algum volume se precisar.</small></div>
+      <div class="vol-chips">${vols.map((q, i) => `<label class="vol-chip"><span>V${i + 1}</span><input type="number" min="1" step="1" inputmode="numeric" data-volq="${i}" value="${esc(q)}" aria-label="Peças do volume ${i + 1}"></label>`).join('')}</div></div>` : ''}
+    <div class="corte-actions"><button type="submit" class="btn btn-primary">Gerar lote e etiquetas</button></div>
+   </form></section>`;
+  const b = corteBusca.trim().toLowerCase();
+  const linhas = cortesLista().map(c => ({ c, r: resumoCorte(c) }))
+    .filter(x => corteFiltro === 'todos' || (corteFiltro === 'abertos' ? x.r.aberto : !x.r.aberto))
+    .filter(x => !b || [x.c.numero, x.c.op, byId('produtos', x.c.produto)?.nome].some(s => String(s || '').toLowerCase().includes(b)));
+  const cont = k => cortesLista().filter(c => k === 'todos' || (k === 'abertos' ? resumoCorte(c).aberto : !resumoCorte(c).aberto)).length;
+  const lista = `<section class="card"><div class="section-head"><div><h3 class="section-title">Lotes</h3><p class="section-sub">Baixa pela operação final do roteiro: o que ficou pronto contra o que foi cortado.</p></div>
+    <div class="lote-tools"><div class="seg">${[['abertos', 'Em aberto'], ['fechados', 'Finalizados'], ['todos', 'Todos']].map(([k, l]) => `<button type="button" class="seg-btn${corteFiltro === k ? ' on' : ''}" data-action="corte-filtro" data-k="${k}">${l} <small>${cont(k)}</small></button>`).join('')}</div>
+    <input class="input lote-busca" id="loteBusca" type="search" placeholder="Buscar lote, OP ou produto" value="${esc(corteBusca)}"></div></div>
+   <div class="table-wrap"><table class="table table-cards lote-table"><thead><tr><th>Lote</th><th>OP</th><th>Produto</th><th>Corte</th><th>Peças prontas</th><th>Situação</th><th></th></tr></thead><tbody>
+   ${linhas.length ? linhas.map(({ c, r }) => {
+      const pct = r.prontas == null ? 0 : Math.min(100, r.prontas * 100 / c.quantidade);
+      return `<tr>${td('Lote', `<button type="button" class="lote-num" data-action="corte-ver" data-id="${esc(c.id)}">${esc(c.numero)}</button>`, 'strong card-title')}${td('OP', esc(c.op))}${td('Produto', esc(byId('produtos', c.produto)?.nome || '—'))}
+      ${td('Corte', `<b>${fNum(c.quantidade)}</b> pç<small class="cell-sub">${esc(fDate(c.data))} · ${(c.volumes || []).length} vol.</small>`)}
+      ${td('Peças prontas', r.fin ? `<div class="lote-prog"><span class="bar"><i class="${r.status}" style="width:${pct}%"></i></span><small>${fNum(r.prontas)} de ${fNum(c.quantidade)}</small></div>` : '<small class="muted-small">Produto sem operação final</small>')}
+      ${td('Situação', `<span class="lote-st ${r.status}">${esc(r.rotulo)}</span>`)}
+      ${td('Ações', `<span class="lanc-actions"><button type="button" class="text-btn" data-action="corte-ver" data-id="${esc(c.id)}">Ver baixa</button><button type="button" class="text-btn" data-action="corte-imprimir" data-id="${esc(c.id)}">Etiquetas</button></span>`)}</tr>`;
+    }).join('') : `<tr><td colspan="7" class="empty-row">${cortesLista().length ? 'Nenhum lote neste filtro.' : 'Nenhum corte lançado ainda.'}</td></tr>`}
+   </tbody></table></div></section>`;
+  return title('Corte e lotes', 'Lance o corte, imprima as etiquetas dos volumes e acompanhe a baixa em cada operação.') + novo + lista;
+}
+
+/* ---------- detalhe do lote (baixa) ---------- */
+function corteDetalhe(id) {
+  const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
+  const r = resumoCorte(c), rota = rotaCorte(c);
+  const opsHtml = r.ops.length ? `<div class="baixa-ops">${r.ops.map(o => {
+      const pct = Math.min(100, o.feito * 100 / c.quantidade), st = o.excesso > 0 || o.volExcedido ? 'excesso' : o.feito >= c.quantidade ? 'ok' : o.feito > 0 ? 'andamento' : 'novo';
+      return `<div class="baixa-op${o.r.final ? ' final' : ''}"><div class="baixa-op-top"><b>${esc(o.r.etapa || '')}. ${esc(byId('processos', o.r.processo)?.nome || 'Operação')}</b>${o.r.final ? '<span class="final-flag">FINAL</span>' : ''}${o.r.ativo === false ? '<span class="muted-small">fora do roteiro</span>' : ''}
+        <span class="baixa-num">${fNum(o.feito)} / ${fNum(c.quantidade)}</span></div>
+        <span class="bar"><i class="${st}" style="width:${pct}%"></i></span>
+        <small class="baixa-msg ${st}">${o.excesso > 0 ? `${fNum(o.excesso)} peça(s) a mais que o cortado` : o.volExcedido ? 'Algum volume passou da quantidade da etiqueta' : o.falta > 0 ? (o.feito ? `faltam ${fNum(o.falta)}` : 'não iniciada') : 'completa'}</small></div>`;
+    }).join('')}</div>` : '<p class="muted-small">O produto não tem operações no roteiro.</p>';
+  const mat = `<div class="table-wrap"><table class="table vol-matriz"><thead><tr><th>Volume</th><th>Peças</th>${rota.map(o => `<th title="${esc(byId('processos', o.processo)?.nome || '')}">${esc(o.etapa || '')}${o.final ? '★' : ''}</th>`).join('')}</tr></thead><tbody>
+    ${(c.volumes || []).map(v => `<tr><td><b>V${v.numero}</b> <small class="muted-small">${esc(v.codigo)}</small></td><td>${fNum(v.quantidade)}</td>${rota.map(o => { const f = feitoVolRot(v.id, o.id); const st = f > v.quantidade ? 'excesso' : f >= v.quantidade ? 'ok' : f > 0 ? 'andamento' : 'novo'; return `<td class="vm ${st}">${f ? fNum(f) : '·'}</td>`; }).join('')}</tr>`).join('')}
+    </tbody></table></div><p class="muted-small vm-leg"><span class="vm ok">completo</span> <span class="vm andamento">parcial</span> <span class="vm excesso">passou</span> · ★ operação final · as colunas são as etapas do roteiro</p>`;
+  const body = `<div class="lote-head"><div><span class="muted-small">Lote</span><b class="lote-big">${esc(c.numero)}</b></div><div><span class="muted-small">OP</span><b>${esc(c.op)}</b></div><div><span class="muted-small">Produto</span><b>${esc(byId('produtos', c.produto)?.nome || '—')}</b></div><div><span class="muted-small">Cortado</span><b>${fNum(c.quantidade)} pç · ${(c.volumes || []).length} vol.</b></div><div><span class="muted-small">Situação</span><span class="lote-st ${r.status}">${esc(r.rotulo)}</span></div></div>
+    ${c.observacao ? `<p class="muted-small">${esc(c.observacao)}</p>` : ''}
+    <h4 class="baixa-tit">Baixa por operação</h4>${opsHtml}<h4 class="baixa-tit">Por volume</h4>${mat}
+    <div class="lote-foot"><button type="button" class="btn" data-action="corte-imprimir" data-id="${esc(c.id)}">🖨 Imprimir etiquetas</button>${canEdit() ? `<button type="button" class="btn" data-action="corte-editar" data-id="${esc(c.id)}">Editar OP / volumes</button><button type="button" class="btn danger-outline" data-action="corte-excluir" data-id="${esc(c.id)}">Excluir lote</button>` : ''}</div>`;
+  showModal('Lote ' + c.numero, `Cortado em ${fDate(c.data)}`, body, 'Fechar', 'corte_ver', 'modal-wide');
+  const sb = document.querySelector('#modalForm [type=submit]'); if (sb) sb.dataset.fechar = '1';
+}
+function corteEditar(id) {
+  const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
+  const body = `<div class="form-grid"><input type="hidden" name="id" value="${esc(c.id)}">
+    <div class="field"><label for="ceOp">OP</label><input class="input" id="ceOp" name="op" value="${esc(c.op)}" required></div>
+    <div class="field full"><label for="ceObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="ceObs" name="observacao" value="${esc(c.observacao || '')}"></div>
+    <div class="field full"><label>Peças por volume</label><div class="vol-chips">${(c.volumes || []).map(v => `<label class="vol-chip"><span>V${v.numero}</span><input type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(v.id)}" value="${esc(v.quantidade)}"></label>`).join('')}</div>
+    <small class="muted-small">Se mudar as quantidades, reimprima as etiquetas.</small></div></div>`;
+  showModal('Editar lote ' + c.numero, esc(byId('produtos', c.produto)?.nome || ''), body, 'Salvar alterações', 'corte_editar');
+}
+async function corteExcluir(id) {
+  const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
+  if (!confirmar(`Excluir o lote ${c.numero} (OP ${c.op}, ${fNum(c.quantidade)} peças)?\n\nAs etiquetas impressas deixam de funcionar. Não dá para desfazer.`)) return;
+  try { await window.GUT_API.corte('excluir', { id: String(id) }); closeModal(); await loadData(); toast('Lote ' + c.numero + ' excluído.'); }
+  catch (e) { toast('Não foi possível excluir: ' + (e.message || String(e))); }
+}
+async function corteSubmit(form, type, button) {
+  try {
+    if (type === 'corte_novo') {
+      const op = String(form.op.value || '').trim(), prod = form.produto.value, total = parseInt(form.total.value, 10);
+      if (!op) throw Error('Informe a OP.');
+      if (!prod) throw Error('Escolha o produto.');
+      if (!(total > 0)) throw Error('Informe as peças cortadas.');
+      const vols = (corteForm.vols.length ? corteForm.vols : dividirVolumes(total, form.porVol.value)).map(q => parseInt(q, 10));
+      if (!vols.length || vols.some(q => !(q > 0))) throw Error('Cada volume precisa ter pelo menos 1 peça.');
+      const soma = vols.reduce((s, q) => s + q, 0);
+      if (soma !== total && !confirmar(`A soma dos volumes (${fNum(soma)}) é diferente das peças cortadas (${fNum(total)}). O lote será gravado com ${fNum(soma)} peças. Continuar?`)) return;
+      if (button) { button.disabled = true; button.textContent = 'Gerando...'; }
+      const r = await window.GUT_API.corte('criar', { op, produto: prod, data: form.data.value, volumes: vols });
+      corteForm = { op: '', produto: prod, data: form.data.value, total: '', porVol: form.porVol.value, vols: [] };
+      await loadData();
+      toast(`Lote ${r?.numero} gerado: ${r?.volumes} volume(s), ${fNum(r?.quantidade)} peças.`);
+      if (r?.id && confirmar(`Lote ${r.numero} gerado. Imprimir as ${r.volumes} etiqueta(s) agora?`)) corteImprimir(r.id);
+    } else if (type === 'corte_editar') {
+      const fd = new FormData(form), vols = [];
+      fd.forEach((v, k) => { if (k.startsWith('vol_')) vols.push({ id: k.slice(4), quantidade: parseInt(v, 10) }); });
+      if (vols.some(v => !(v.quantidade > 0))) throw Error('Cada volume precisa ter pelo menos 1 peça.');
+      if (button) { button.disabled = true; button.textContent = 'Gravando...'; }
+      await window.GUT_API.corte('editar', { id: fd.get('id'), op: fd.get('op'), observacao: fd.get('observacao'), volumes: vols });
+      closeModal(); await loadData(); toast('Lote atualizado.');
+    } else if (type === 'corte_ver') { closeModal(); }
+  } catch (e) { toast('Não foi possível gravar: ' + (e.message || String(e))); if (button) { button.disabled = false; button.textContent = type === 'corte_novo' ? 'Gerar lote e etiquetas' : 'Salvar alterações'; } }
+}
+
+/* ---------- etiquetas para imprimir ---------- */
+function corteImprimir(id) {
+  const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) { toast('Lote não encontrado. Atualize a página.'); return; }
+  const w = window.open('', '_blank');
+  if (!w) { toast('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
+  const prod = byId('produtos', c.produto)?.nome || '', emp = data.empresa?.nome || '', n = (c.volumes || []).length;
+  const tickets = (c.volumes || []).map(v => `<article class="tk"><header><span>${esc(emp)}</span><span>${esc(fDate(c.data))}</span></header>
+    <div class="tk-body"><div class="tk-info"><small>LOTE</small><b class="tk-lote">${esc(c.numero)}</b><div class="tk-vol">VOLUME <b>${v.numero}</b> / ${n}</div>
+      <dl><dt>Produto</dt><dd>${esc(prod)}</dd><dt>OP</dt><dd>${esc(c.op)}</dd><dt>Peças</dt><dd class="tk-q">${fNum(v.quantidade)}</dd></dl></div>
+      <div class="tk-qr"><div class="qr">${window.GUTQR ? window.GUTQR.svg(v.codigo) : ''}</div><code>${esc(v.codigo)}</code></div></div></article><!--tk-->`).join('');
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Etiquetas lote ${esc(c.numero)}</title>
+  <style>
+   @page{size:A4;margin:8mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111}
+   .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;background:#f3f5f7;border-bottom:1px solid #d9dee4;font-size:13px}
+   .bar button{font:inherit;font-weight:700;padding:8px 16px;border-radius:8px;border:0;background:#0f7a59;color:#fff;cursor:pointer}
+   .grid{display:grid;grid-template-columns:1fr 1fr;gap:0;padding:6mm;break-after:page}.grid:last-child{break-after:auto}
+   .tk{border:1.5px dashed #888;padding:4mm 5mm;height:62mm;display:flex;flex-direction:column;break-inside:avoid;margin:-.75px}
+   .tk header{display:flex;justify-content:space-between;font-size:9pt;color:#555;border-bottom:1px solid #ccc;padding-bottom:1.5mm;margin-bottom:2mm}
+   .tk-body{display:flex;gap:4mm;flex:1;align-items:center}.tk-info{flex:1;min-width:0}
+   .tk-info small{font-size:8pt;letter-spacing:1px;color:#555}.tk-lote{display:block;font-size:24pt;line-height:1;margin:.5mm 0 1.5mm;letter-spacing:.5px}
+   .tk-vol{display:inline-block;background:#111;color:#fff;padding:1mm 2.5mm;border-radius:2mm;font-size:10pt;margin-bottom:2mm}.tk-vol b{font-size:13pt}
+   dl{display:grid;grid-template-columns:auto 1fr;gap:.6mm 2.5mm;margin:0;font-size:10pt}dt{color:#555}dd{margin:0;font-weight:700;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.15}.tk-q{font-size:14pt}
+   .tk-qr{display:flex;flex-direction:column;align-items:center;gap:1mm}.qr{width:34mm;height:34mm}.qr img,.qr svg{width:100%;height:100%;image-rendering:pixelated}
+   code{font-size:8pt}
+   @media print{.bar{display:none}.grid{padding:0}}
+  </style></head><body><div class="bar"><span>Lote <b>${esc(c.numero)}</b> · ${n} etiqueta(s) · recorte na linha tracejada</span><button onclick="print()">Imprimir</button></div>
+  <main>${(() => { const arr = tickets.split('<!--tk-->').filter(Boolean), pg = []; for (let i = 0; i < arr.length; i += 8) pg.push('<section class="grid">' + arr.slice(i, i + 8).join('') + '</section>'); return pg.join(''); })()}</main>
+  <script>window.addEventListener('load',function(){setTimeout(function(){print()},250)});<\/script></body></html>`);
+  w.document.close();
+}
+
+/* ---------- bipe no apontamento ---------- */
+function bipeBar() {
+  if (!usaCorte() || entry.modo !== 'producao') return '';
+  const vols = entry.volumes || [], idx = volumeIndex();
+  const chips = vols.map((x, i) => {
+    const it = idx.get(String(x.id)); if (!it) return '';
+    const feito = entry.roteiro ? feitoVolRot(x.id, entry.roteiro) : 0, depois = feito + (Number(x.q) || 0);
+    const aviso = entry.roteiro && depois > it.v.quantidade ? `<small class="bipe-warn">${feito ? `já tinha ${fNum(feito)} nesta operação; ` : ''}passa ${fNum(depois - it.v.quantidade)} do volume</small>` :
+      entry.roteiro && feito > 0 ? `<small class="bipe-info">${fNum(feito)} já apontada(s) nesta operação</small>` : '';
+    return `<div class="bipe-chip${aviso.includes('bipe-warn') ? ' warn' : ''}"><div><b>${esc(it.c.numero)} · V${it.v.numero}</b><small>${fNum(it.v.quantidade)} na etiqueta</small>${aviso}</div>
+      <label>Peças <input type="number" min="0" step="1" inputmode="numeric" data-bipeq="${i}" value="${esc(x.q)}"></label>
+      <button type="button" class="bipe-x" data-action="bipe-remover" data-i="${i}" aria-label="Tirar volume V${it.v.numero}">×</button></div>`;
+  }).join('');
+  return `<div class="bipe-box"><div class="bipe-row"><label for="bipeInput" class="bipe-label">▦ Bipar volume</label>
+    <input class="input bipe-input" id="bipeInput" placeholder="Bipe ou digite o código (ex.: 01-11-26-V3)" autocomplete="off" enterkeyhint="go">
+    <button type="button" class="btn" data-action="bipe-camera">📷 Câmera</button></div>
+    ${vols.length ? `<div class="bipe-list">${chips}</div><small class="muted-small">As peças dos volumes somam no campo “Peças realizadas”.</small>` : '<small class="muted-small">Bipando a etiqueta, o produto e a quantidade do volume já entram no apontamento. Você pode bipar mais de um volume no mesmo horário.</small>'}</div>`;
+}
+function bipeSomar() {
+  const total = (entry.volumes || []).reduce((s, x) => s + (Number(x.q) || 0), 0);
+  entry.realizado = (entry.volumes || []).length ? String(total) : entry.realizado;
+  const inp = $('#entryRealizado'); if (inp && (entry.volumes || []).length) inp.value = entry.realizado;
+}
+function bipeProcessar(codigo) {
+  if (!String(codigo || '').trim()) return;
+  const it = acharVolume(codigo);
+  if (!it) { toast('Etiqueta não encontrada: ' + String(codigo).trim() + '. Confira se o lote é desta empresa.'); bipeFoco(); return; }
+  entry.volumes = entry.volumes || [];
+  if (entry.volumes.some(x => String(x.id) === String(it.v.id))) { toast(`O volume ${it.c.numero} V${it.v.numero} já está neste apontamento.`); bipeFoco(); return; }
+  if (entry.volumes.length && entry.produto && entry.produto !== it.c.produto) { toast('Este volume é de outro produto. Registre um apontamento separado.'); bipeFoco(); return; }
+  if (entry.produto !== it.c.produto) { entry.produto = it.c.produto; entry.roteiro = ''; }
+  const feito = entry.roteiro ? feitoVolRot(it.v.id, entry.roteiro) : 0;
+  entry.volumes.push({ id: String(it.v.id), q: Math.max(0, it.v.quantidade - feito) || it.v.quantidade });
+  bipeSomar();
+  render();
+  toast(`${it.c.numero} · V${it.v.numero} — ${fNum(it.v.quantidade)} peças${entry.roteiro ? '' : '. Escolha a operação.'}`);
+  bipeFoco();
+}
+function bipeFoco() { setTimeout(() => { const b = $('#bipeInput'); if (b && matchMedia('(pointer:fine)').matches) b.focus(); }, 30); }
+
+/* câmera: BarcodeDetector quando houver; senão jsQR (carregado na hora) */
+let camStream = null, camLoop = 0;
+function carregarScript(src) { return new Promise((ok, erro) => { if ([...document.scripts].some(s => s.src === src)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => erro(Error('sem internet para carregar o leitor')); document.head.appendChild(s); }); }
+async function bipeCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) { toast('Este navegador não libera a câmera. Use o leitor ou digite o código.'); return; }
+  showModal('Ler etiqueta', 'Aponte a câmera para o QR Code do volume.', '<div class="cam-box"><video id="camVideo" playsinline muted></video><div class="cam-mira"></div></div><p class="muted-small" id="camMsg">Abrindo a câmera…</p>', 'Fechar', 'cam_fechar');
+  const sb = document.querySelector('#modalForm [type=submit]'); if (sb) sb.dataset.fechar = '1';
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    const vid = $('#camVideo'); if (!vid) { camParar(); return; }
+    vid.srcObject = camStream; await vid.play();
+    let det = null;
+    if ('BarcodeDetector' in window) { try { det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (_) { det = null; } }
+    if (!det) await carregarScript(JSQR_LIB);
+    const cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
+    $('#camMsg').textContent = 'Procurando o QR Code…';
+    const passo = async () => {
+      if (!camStream || !$('#camVideo')) return;
+      let txt = null;
+      try {
+        if (det) { const r = await det.detect(vid); txt = r[0]?.rawValue || null; }
+        else if (vid.videoWidth) { cv.width = vid.videoWidth; cv.height = vid.videoHeight; ctx.drawImage(vid, 0, 0); const img = ctx.getImageData(0, 0, cv.width, cv.height); txt = window.jsQR(img.data, cv.width, cv.height)?.data || null; }
+      } catch (_) { }
+      if (txt) { navigator.vibrate?.(80); camParar(); closeModal(); bipeProcessar(txt); return; }
+      camLoop = requestAnimationFrame(passo);
+    };
+    passo();
+  } catch (e) { const m = $('#camMsg'); if (m) m.textContent = 'Não foi possível abrir a câmera: ' + (e.message || e) + '. Use o leitor ou digite o código.'; camParar(); }
+}
+function camParar() { cancelAnimationFrame(camLoop); if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; } }
+
+/* selo no histórico e na lista do dia */
+function loteBadge(l) {
+  const ms = bx().porLanc.get(String(l.id)); if (!ms || !ms.length) return '';
+  const idx = volumeIndex();
+  const txt = ms.map(m => { const it = idx.get(String(m.v)); return it ? `${it.c.numero} V${it.v.numero}` : ''; }).filter(Boolean);
+  return txt.length ? `<span class="l-badge" title="Volumes bipados">▦ ${esc(txt.length > 2 ? txt.slice(0, 2).join(', ') + ` +${txt.length - 2}` : txt.join(', '))}</span>` : '';
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('keydown', ev => {
+  if (ev.target?.id === 'bipeInput' && (ev.key === 'Enter' || ev.key === 'Tab') && ev.target.value.trim()) { ev.preventDefault(); const v = ev.target.value; ev.target.value = ''; bipeProcessar(v); }
+});
+document.addEventListener('input', ev => {
+  const t = ev.target;
+  if (t.dataset?.bipeq != null) { const x = (entry.volumes || [])[+t.dataset.bipeq]; if (x) { x.q = t.value; bipeSomar(); if (typeof paintPreview === 'function') paintPreview(); } }
+  if (t.dataset?.volq != null) { const vols = corteForm.vols.length ? corteForm.vols : dividirVolumes(corteForm.total, corteForm.porVol); vols[+t.dataset.volq] = t.value; corteForm.vols = vols; const h = document.querySelector('.vol-preview-head span'); if (h) { const s = vols.reduce((a, q) => a + (Number(q) || 0), 0); h.innerHTML = fNum(s) + ' peças' + (corteForm.total && s !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''); } }
+  if (t.id === 'loteBusca') { corteBusca = t.value; const pos = t.selectionStart; render(); const n = $('#loteBusca'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } } }
+  if (t.closest?.('#corteForm') && ['cOp'].includes(t.id)) corteForm.op = t.value;
+});
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (t.dataset?.bipeq != null) { const box = document.querySelector('.bipe-box'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = bipeBar(); try { box.replaceWith(tmp.firstElementChild); } catch (_) { } } return; }
+  if (!t.closest?.('#corteForm')) return;
+  if (t.id === 'cProd') corteForm.produto = t.value;
+  if (t.id === 'cData') { corteForm.data = t.value; render(); }
+  if (t.id === 'cTotal' || t.id === 'cPor') { corteForm[t.id === 'cTotal' ? 'total' : 'porVol'] = t.value; corteForm.vols = []; corteForm.op = $('#cOp')?.value || corteForm.op; render(); }
+});
+document.addEventListener('submit', ev => {
+  const f = ev.target; if (f?.id !== 'corteForm') return;
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  corteSubmit(f, 'corte_novo', f.querySelector('[type=submit]'));
+}, true);
+function corteAcao(name, el) {
+  switch (name) {
+    case 'corte-ver': corteDetalhe(el.dataset.id); return true;
+    case 'corte-imprimir': corteImprimir(el.dataset.id); return true;
+    case 'corte-editar': corteEditar(el.dataset.id); return true;
+    case 'corte-excluir': corteExcluir(el.dataset.id); return true;
+    case 'corte-filtro': corteFiltro = el.dataset.k; render(); return true;
+    case 'bipe-camera': bipeCamera(); return true;
+    case 'bipe-remover': (entry.volumes || []).splice(+el.dataset.i, 1); bipeSomar(); if (!(entry.volumes || []).length) entry.realizado = ''; render(); return true;
+    case 'cfg-corte-toggle': el.dataset.on = el.checked ? '1' : '0';
+    case 'cfg-corte': (async () => { try { await window.GUT_API.corte('config', { usaCorte: el.dataset.on === '1' }); await loadData(); toast(el.dataset.on === '1' ? 'Corte ligado. O menu “Corte e lotes” e o bipe no apontamento já estão disponíveis.' : 'Corte desligado.'); } catch (e) { toast('Não foi possível alterar: ' + (e.message || String(e))); } })(); return true;
+  }
+  return false;
+}
+
 boot();
 })();
