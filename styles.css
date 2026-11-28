@@ -1250,3 +1250,9 @@ body:not(.usa-corte) .corte-only{display:none}
 .corte-form{padding:0 22px 20px}
 .corte-novo{margin-bottom:20px}
 @media (max-width:720px){.corte-form{padding:0 17px 17px}}
+
+/* Menu acessível em telas baixas, inclusive quando recolhido. */
+#sidebar,body.nav-collapsed #sidebar{overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:#526b83 transparent}
+#sidebar>*{flex-shrink:0}
+#sidebar .sidebar-spacer{flex:1 0 12px}
+.bipe-row{flex-wrap:wrap}.bipe-input{min-width:150px}
