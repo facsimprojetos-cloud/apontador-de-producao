@@ -586,7 +586,7 @@ function historico(){
 }
 
 /* --- Apontamento: produção, ausência e ausência coletiva --- */
-const novoEntry=(d)=>({volumes:[],modo:'producao',data:d||todayLocal(),funcionario:'',produto:'',roteiro:'',slot:'',inicio:'',fim:'',custom:false,realizado:'',
+const novoEntry=(d)=>({volumes:[],bipeAtivo:false,modo:'producao',data:d||todayLocal(),funcionario:'',produto:'',roteiro:'',slot:'',inicio:'',fim:'',custom:false,realizado:'',
  ausTipo:'falta',ausInicio:'',ausFim:'',motivo:'',colSetor:'',colInicio:'',colFim:'',consTipo:'proprio',consDe:'',consPecas:''});
 const modoProd=m=>m==='producao'||m==='conserto';
 let entry=novoEntry();
@@ -799,7 +799,7 @@ async function submitEntry(ev){
    const total=Number(entry.realizado);
    if(entry.realizado===''||!Number.isInteger(total)||total<0)throw Error('Peças realizadas devem ser um número inteiro (0 ou mais).');
    if(button){button.disabled=true;button.textContent='Gravando...'}
-   const resEntry=await window.GUT_API.save('entry',{data:entry.data,funcionario:entry.funcionario,produto:entry.produto,processo:route.processo,roteiro:route.id,inicio:entry.inicio,fim:entry.fim,realizado:total,volumes:(entry.volumes||[]).map(x=>({id:x.id,quantidade:Number(x.q)||0}))});
+   const resEntry=await window.GUT_API.save('entry',{data:entry.data,funcionario:entry.funcionario,produto:entry.produto,processo:route.processo,roteiro:route.id,inicio:entry.inicio,fim:entry.fim,realizado:total,...(entry.bipeAtivo&&(entry.volumes||[]).length?{volumes:entry.volumes.map(x=>({id:x.id,quantidade:Number(x.q)||0}))}:{})});
    if(route.qualidade&&resEntry?.id)abrirQualidadeDepois=resEntry.id;
    msg=`Apontamento registrado: ${first(byId('funcionarios',entry.funcionario)?.nome)} · ${hourLabel(entry.inicio,entry.fim)} · ${fNum(total)} peças.`;
   }else if(entry.modo==='conserto'){
@@ -1662,7 +1662,7 @@ document.addEventListener('change',ev=>{const t=ev.target;
  if(t.id==='colSetor'){entry.colSetor=t.value;render();}
  if(t.id==='ausMes'&&t.value){ausMes=t.value;render();}
  if(jornadaInput(t))return;
- if(t.id==='entryProduto'){if((entry.volumes||[]).length){entry.volumes=[];entry.realizado='';toast('Os volumes bipados foram retirados porque o produto mudou.');}entry.produto=t.value;entry.roteiro='';if(usaCorte())render();else refreshEntry({route:true});}
+ if(t.id==='entryProduto'){if((entry.volumes||[]).length){entry.volumes=[];entry.realizado='';toast('Os volumes bipados foram retirados porque o produto mudou.');}entry.produto=t.value;entry.roteiro='';if(entry.bipeAtivo)render();else refreshEntry({route:true});}
  if(t.id==='entryRoteiro'){entry.roteiro=t.value;if((entry.volumes||[]).length)render();else refreshEntry();}
  if(t.id==='entryInicio'||t.id==='entryFim'){entry[t.id==='entryInicio'?'inicio':'fim']=t.value;refreshEntry();}
  if(t.id==='nivFuncionario'){nivFunc=t.value;render();}
@@ -1919,6 +1919,7 @@ function corteImprimir(id) {
 /* ---------- bipe no apontamento ---------- */
 function bipeBar() {
   if (!usaCorte() || entry.modo !== 'producao') return '';
+  if (!entry.bipeAtivo) return `<div class="bipe-box"><div class="bipe-row"><b>Apontamento manual</b><button type="button" class="btn" data-action="bipe-ativar">▦ Bipar volume</button></div><small class="muted-small">O vínculo com o corte é opcional. Preencha os campos normalmente ou ative o bipe.</small></div>`;
   const vols = entry.volumes || [], idx = volumeIndex();
   const chips = vols.map((x, i) => {
     const it = idx.get(String(x.id)); if (!it) return '';
@@ -1930,8 +1931,8 @@ function bipeBar() {
       <button type="button" class="bipe-x" data-action="bipe-remover" data-i="${i}" aria-label="Tirar volume V${it.v.numero}">×</button></div>`;
   }).join('');
   return `<div class="bipe-box"><div class="bipe-row"><label for="bipeInput" class="bipe-label">▦ Bipar volume</label>
-    <input class="input bipe-input" id="bipeInput" placeholder="Bipe ou digite o código (ex.: 01-11-26-V3)" autocomplete="off" enterkeyhint="go">
-    <button type="button" class="btn" data-action="bipe-camera">📷 Câmera</button></div>
+    <input class="input bipe-input" id="bipeInput" placeholder="Bipe, cole ou digite o código (ex.: 01-11-26-V3)" autocomplete="off" enterkeyhint="go">
+    <button type="button" class="btn" data-action="bipe-confirmar">Adicionar</button><button type="button" class="btn" data-action="bipe-camera">📷 Câmera</button><button type="button" class="btn" data-action="bipe-manual">Manual</button></div>
     ${vols.length ? `<div class="bipe-list">${chips}</div><small class="muted-small">As peças dos volumes somam no campo “Peças realizadas”.</small>` : '<small class="muted-small">Bipando a etiqueta, o produto e a quantidade do volume já entram no apontamento. Você pode bipar mais de um volume no mesmo horário.</small>'}</div>`;
 }
 function bipeSomar() {
@@ -1954,7 +1955,7 @@ function bipeProcessar(codigo) {
   toast(`${it.c.numero} · V${it.v.numero} — ${fNum(it.v.quantidade)} peças${entry.roteiro ? '' : '. Escolha a operação.'}`);
   bipeFoco();
 }
-function bipeFoco() { setTimeout(() => { const b = $('#bipeInput'); if (b && matchMedia('(pointer:fine)').matches) b.focus(); }, 30); }
+function bipeFoco() { const b = $('#bipeInput'); if (b && matchMedia('(pointer:fine)').matches) b.focus(); }
 
 /* câmera: BarcodeDetector quando houver; senão jsQR (carregado na hora) */
 let camStream = null, camLoop = 0;
@@ -1996,6 +1997,12 @@ function loteBadge(l) {
 }
 
 /* ---------- eventos ---------- */
+document.addEventListener('paste', ev => {
+  if (ev.target?.id !== 'bipeInput') return;
+  const txt = ev.clipboardData?.getData('text') || '';
+  if (!txt.trim()) return;
+  ev.preventDefault(); ev.target.value = ''; bipeProcessar(txt);
+});
 document.addEventListener('keydown', ev => {
   if (ev.target?.id === 'bipeInput' && (ev.key === 'Enter' || ev.key === 'Tab') && ev.target.value.trim()) { ev.preventDefault(); const v = ev.target.value; ev.target.value = ''; bipeProcessar(v); }
 });
@@ -2026,6 +2033,9 @@ function corteAcao(name, el) {
     case 'corte-editar': corteEditar(el.dataset.id); return true;
     case 'corte-excluir': corteExcluir(el.dataset.id); return true;
     case 'corte-filtro': corteFiltro = el.dataset.k; render(); return true;
+    case 'bipe-ativar': entry.bipeAtivo=true; render(); bipeFoco(); return true;
+    case 'bipe-manual': if ((entry.volumes||[]).length && !window.confirm('Retirar os volumes deste apontamento e continuar manualmente?')) return true; if ((entry.volumes||[]).length) entry.realizado=''; entry.volumes=[]; entry.bipeAtivo=false; render(); return true;
+    case 'bipe-confirmar': { const b=$('#bipeInput'); if(b && b.value.trim()){const v=b.value;b.value='';bipeProcessar(v);} return true; }
     case 'bipe-camera': bipeCamera(); return true;
     case 'bipe-remover': (entry.volumes || []).splice(+el.dataset.i, 1); bipeSomar(); if (!(entry.volumes || []).length) entry.realizado = ''; render(); return true;
     case 'cfg-corte-toggle': el.dataset.on = el.checked ? '1' : '0';
