@@ -256,17 +256,50 @@ function acessos(){
  const tabs=dono?`<nav class="subtabs" role="tablist" aria-label="Seções de acessos">${[['usuarios','Usuários'],['empresas','Empresas']].map(([k,l])=>`<button type="button" role="tab" class="subtab ${s===k?'active':''}" data-sub="${k}" aria-selected="${s===k}">${l}</button>`).join('')}</nav>`:'';
  return head+tabs+(s==='empresas'?accEmpresasView(emps):accUsuariosView(emps,dono));
 }
+let accBusca='';
+const soDig=x=>String(x||'').replace(/\D/g,'');
+function fmtDoc(d){const n=soDig(d);if(n.length===14)return n.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');if(n.length===11)return n.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');return String(d||'');}
+function fmtFone(t){const n=soDig(t);if(n.length===11)return n.replace(/^(\d{2})(\d{5})(\d{4})$/,'($1) $2-$3');if(n.length===10)return n.replace(/^(\d{2})(\d{4})(\d{4})$/,'($1) $2-$3');return String(t||'');}
+/* nome de pessoa: TUDO MAIÚSCULO ou minúsculo vira “Nome Próprio” só na tela */
+function nomeGente(n){const t=String(n||'').trim();if(!t||(t!==t.toUpperCase()&&t!==t.toLowerCase()))return t;
+ return t.toLowerCase().split(/\s+/).map((w,i)=>i&&/^(de|da|do|das|dos|e)$/.test(w)?w:w.charAt(0).toUpperCase()+w.slice(1)).join(' ');}
+const iniciais=n=>String(n||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
+const accFiltra=(txt)=>{const b=accBusca.trim().toLowerCase();return !b||String(txt||'').toLowerCase().includes(b);};
 function accEmpresasView(emps){
- return `<div class="acc-grid"><section class="card"><h3 class="card-title">Nova empresa</h3><p class="muted-small">A empresa nasce zerada, só com as regras padrão (faixas de bonificação, níveis, horários e jornada). Depois cadastre o administrador dela em Usuários.</p>
-  <form id="accEmpresaForm" class="acc-form"><div class="field"><label for="accEmpNome">Nome da empresa</label><input class="input" id="accEmpNome" name="nome" required maxlength="120" autocomplete="organization"></div>
-  <div class="field"><label for="accEmpDoc">CNPJ (opcional)</label><input class="input" id="accEmpDoc" name="documento" maxlength="20" inputmode="numeric"></div>
-  <div class="field"><label for="accEmpLim">Limite de acessos</label><input class="input" id="accEmpLim" name="limite" type="number" min="1" step="1" inputmode="numeric" placeholder="Sem limite"><small class="muted-small">Quantos logins ativos a empresa pode ter. Em branco = sem limite.</small></div>
-  <button type="submit" class="btn btn-primary">Criar empresa</button></form></section>
-  <section class="acc-list">${emps.map(e=>`<article class="card acc-emp ${e.ativo?'':'is-off'}"><div class="acc-emp-top"><div><h3>${e.id===accData.minhaEmpresa?esc(e.nome):`<button type="button" class="acc-emp-link" data-action="acc-entrar" data-id="${esc(e.id)}" title="Entrar nesta empresa">${esc(e.nome)}</button>`}${e.plataforma?' <span class="pill">plataforma</span>':''}${e.id===accData.minhaEmpresa?' <span class="pill">sua empresa</span>':''}</h3><small>${e.documento?esc(e.documento)+' · ':''}desde ${esc(fDate(e.criadaEm))}</small></div>
-   <span class="acc-status ${e.ativo?'on':'off'}">${e.ativo?'Ativa':'Bloqueada'}</span></div>
-   <div class="acc-nums"><span class="${accCheio(e)?'acc-cheio':''}"><b>${fNum(e.ativos??e.usuarios.filter(u=>u.ativo).length)}</b>${e.limite?' de <b>'+fNum(e.limite)+'</b>':''} acesso(s) ativo(s)${e.limite?'':' · sem limite'}</span><span><b>${fNum(e.funcionarios)}</b> funcionário(s)</span><span><b>${fNum(e.lancamentos)}</b> apontamento(s)</span></div>
-   <div class="acc-actions">${e.id===accData.minhaEmpresa?'':`<button class="btn btn-sm btn-primary" data-action="acc-entrar" data-id="${esc(e.id)}">Entrar na empresa</button>`}<button class="btn btn-sm" data-action="acc-ver-usuarios" data-id="${esc(e.id)}">Usuários</button><button class="btn btn-sm" data-action="acc-renomear" data-id="${esc(e.id)}">Editar dados e limite</button>
-   ${e.plataforma||e.id===accData.minhaEmpresa?'':`<button class="btn btn-sm ${e.ativo?'btn-danger-soft':''}" data-action="acc-empresa-ativo" data-id="${esc(e.id)}" data-on="${e.ativo?'0':'1'}">${e.ativo?'Bloquear acesso':'Reativar'}</button>`}</div></article>`).join('')}</section></div>`;
+ const L=emps.filter(e=>accFiltra([e.nome,e.razaoSocial,e.documento,e.responsavel,e.cidade,e.email].join(' ')));
+ const card=e=>{const minha=e.id===accData.minhaEmpresa,contato=[e.responsavel?esc(nomeGente(e.responsavel)):'',e.telefone?esc(fmtFone(e.telefone)):'',e.email?esc(e.email):''].filter(Boolean);
+  return `<article class="card acc-row ${e.ativo?'':'is-off'}">
+  <div class="acc-row-main"><span class="acc-ava emp" aria-hidden="true">${esc(iniciais(e.nome))}</span><div class="acc-row-id">
+   <h3>${minha?esc(e.nome):`<button type="button" class="acc-emp-link" data-action="acc-entrar" data-id="${esc(e.id)}" title="Entrar nesta empresa">${esc(e.nome)}</button>`}</h3>
+   <p>${[e.razaoSocial?esc(e.razaoSocial):'',e.documento?'CNPJ '+esc(fmtDoc(e.documento)):''].filter(Boolean).join(' · ')||'<span class="acc-vazio">Razão social e CNPJ não informados</span>'}</p>
+   <div class="acc-tags">${e.plataforma?'<span class="pill blue">plataforma</span>':''}${minha?'<span class="pill grey">sua empresa</span>':''}<span class="acc-status ${e.ativo?'on':'off'}">${e.ativo?'Ativa':'Bloqueada'}</span></div></div></div>
+  <dl class="acc-facts"><div><dt>Contato</dt><dd>${contato.length?contato.join('<br>'):'<span class="acc-vazio">—</span>'}</dd></div>
+   <div><dt>Cidade</dt><dd>${e.cidade?esc(e.cidade)+(e.uf?' / '+esc(e.uf):''):'<span class="acc-vazio">—</span>'}</dd></div>
+   <div><dt>Acessos</dt><dd class="${accCheio(e)?'acc-cheio':''}"><b>${fNum(accAtivos(e))}</b>${e.limite?' de '+fNum(e.limite):' · sem limite'}</dd></div>
+   <div><dt>Uso</dt><dd class="nw">${fNum(e.funcionarios)} funcionários<br>${fNum(e.lancamentos)} apontamentos</dd></div></dl>
+  <div class="acc-actions">${minha?'':`<button class="btn btn-sm btn-primary" data-action="acc-entrar" data-id="${esc(e.id)}">Entrar</button>`}<button class="btn btn-sm" data-action="acc-renomear" data-id="${esc(e.id)}">Editar cadastro</button><button class="btn btn-sm" data-action="acc-ver-usuarios" data-id="${esc(e.id)}">Usuários</button>
+   ${e.plataforma||minha?'':`<button class="btn btn-sm ${e.ativo?'btn-danger-soft':''}" data-action="acc-empresa-ativo" data-id="${esc(e.id)}" data-on="${e.ativo?'0':'1'}">${e.ativo?'Bloquear':'Reativar'}</button>`}</div></article>`;};
+ return `<div class="acc-bar"><input class="input acc-busca" id="accBusca" type="search" placeholder="Buscar empresa, CNPJ, cidade ou contato" value="${esc(accBusca)}" aria-label="Buscar empresa">
+  <span class="muted-small">${fNum(emps.length)} empresa(s) · ${fNum(emps.filter(e=>e.ativo).length)} ativa(s)</span><button type="button" class="btn btn-primary" data-action="acc-empresa-nova">＋ Nova empresa</button></div>
+  <section class="acc-rows">${L.length?L.map(card).join(''):'<div class="card placeholder"><p>Nenhuma empresa encontrada.</p></div>'}</section>`;
+}
+function accEmpresaModal(e){
+ const v=k=>esc(e?.[k]??'');
+ showModal(e?'Editar empresa':'Nova empresa',e?esc(e.nome):'A empresa nasce zerada, só com as regras padrão. Depois cadastre o administrador dela em Usuários.',
+ `${e?`<input type="hidden" name="id" value="${v('id')}">`:''}
+ <fieldset class="acc-fs"><legend>Identificação</legend><div class="form-grid">
+  <div class="field"><label for="aeNome">Nome fantasia</label><input class="input" id="aeNome" name="nome" required maxlength="120" value="${v('nome')}" autocomplete="off"></div>
+  <div class="field"><label for="aeDoc">CNPJ</label><input class="input" id="aeDoc" name="documento" maxlength="18" inputmode="numeric" value="${esc(fmtDoc(e?.documento))}" placeholder="00.000.000/0000-00" data-mask="doc"></div>
+  <div class="field full"><label for="aeRazao">Razão social</label><input class="input" id="aeRazao" name="razaoSocial" maxlength="160" value="${v('razaoSocial')}"></div></div></fieldset>
+ <fieldset class="acc-fs"><legend>Contato</legend><div class="form-grid">
+  <div class="field"><label for="aeResp">Responsável</label><input class="input" id="aeResp" name="responsavel" maxlength="80" value="${v('responsavel')}"></div>
+  <div class="field"><label for="aeFone">Telefone / WhatsApp</label><input class="input" id="aeFone" name="telefone" maxlength="16" inputmode="tel" value="${esc(fmtFone(e?.telefone))}" placeholder="(00) 00000-0000" data-mask="fone"></div>
+  <div class="field"><label for="aeMail">E-mail</label><input class="input" id="aeMail" name="email" type="email" maxlength="120" value="${v('email')}"></div>
+  <div class="field acc-cid"><div><label for="aeCid">Cidade</label><input class="input" id="aeCid" name="cidade" maxlength="80" value="${v('cidade')}"></div><div><label for="aeUf">UF</label><input class="input" id="aeUf" name="uf" maxlength="2" value="${v('uf')}" style="text-transform:uppercase"></div></div></div></fieldset>
+ <fieldset class="acc-fs"><legend>Acesso ao sistema</legend><div class="form-grid">
+  <div class="field"><label for="aeLim">Limite de acessos ativos</label><input class="input" id="aeLim" name="limite" type="number" min="1" step="1" inputmode="numeric" placeholder="Sem limite" value="${e?.limite?esc(e.limite):''}"><small class="muted-small">${e?'Em uso hoje: '+fNum(accAtivos(e))+'. ':''}Em branco = sem limite.</small></div>
+  <div class="field full"><label for="aeObs">Observações</label><textarea class="input" id="aeObs" name="observacoes" rows="2" maxlength="500">${v('observacoes')}</textarea></div></div></fieldset>`,
+ e?'Salvar cadastro':'Criar empresa','acc_empresa','modal-wide');
 }
 /* ===== FACSIM dentro de uma empresa cliente ===== */
 function visitBar(){
@@ -285,23 +318,35 @@ async function trocarEmpresa(id,nome){
 function accUsuariosView(emps,dono){
  const emp=emps.find(e=>e.id===accEmpresa)||emps[0];if(!emp)return '<div class="notice">Nenhuma empresa encontrada.</div>';
  const eu=String(authorizedEmail||'').toLowerCase();
- const sel=dono?`<div class="field acc-emp-sel"><label for="accEmpSel">Empresa</label><select class="select" id="accEmpSel">${emps.map(e=>`<option value="${esc(e.id)}" ${e.id===emp.id?'selected':''}>${esc(e.nome)}${e.ativo?'':' (bloqueada)'}</option>`).join('')}</select></div>`:'';
- const rows=emp.usuarios.map(u=>{const me=u.email===eu;return `<div class="acc-user ${u.ativo?'':'row-off'}"><div class="acc-u-id"><b>${esc(u.nome||u.email.split('@')[0])}</b>${u.dono?' <span class="pill">dono da plataforma</span>':''}${me?' <span class="pill">você</span>':''}<small class="muted-small">${esc(u.email)}</small>${u.online?`<small class="acc-online">● conectado agora${u.dispositivo?' · '+esc(u.dispositivo):''}</small>`:''}</div>
-  <div class="acc-u-perfil"><select class="select acc-perfil" data-email="${esc(u.email)}" ${me||u.dono?'disabled':''} aria-label="Perfil de ${esc(u.email)}">${Object.entries(PERFIL_TXT).map(([k,l])=>`<option value="${k}" ${u.perfil===k?'selected':''}>${l}</option>`).join('')}</select></div>
+ const U=emp.usuarios.filter(u=>accFiltra([u.nome,u.email,u.cargo,u.telefone].join(' ')));
+ const rows=U.map(u=>{const me=u.email===eu,nm=nomeGente(u.nome)||u.email.split('@')[0];
+  return `<article class="acc-user ${u.ativo?'':'row-off'}"><div class="acc-row-main"><span class="acc-ava" aria-hidden="true">${esc(iniciais(nm))}</span><div class="acc-row-id">
+   <h4>${esc(nm)}${me?' <span class="pill grey">você</span>':''}${u.dono?' <span class="pill blue">dono da plataforma</span>':''}</h4>
+   <p>${u.cargo?esc(u.cargo)+' · ':''}${esc(u.email)}${u.telefone?' · '+esc(fmtFone(u.telefone)):''}</p>
+   ${u.online?`<small class="acc-online">● conectado agora${u.dispositivo?' · '+esc(u.dispositivo):''}</small>`:''}</div></div>
+  <div class="acc-u-perfil"><select class="select acc-perfil" data-email="${esc(u.email)}" ${me||u.dono?'disabled':''} aria-label="Perfil de ${esc(nm)}">${Object.entries(PERFIL_TXT).map(([k,l])=>`<option value="${k}" ${u.perfil===k?'selected':''}>${l}</option>`).join('')}</select></div>
   <div class="acc-u-sit"><span class="acc-status ${u.ativo?'on':'off'}">${u.ativo?'Ativo':'Bloqueado'}</span></div>
-  <div class="acc-row-actions">${me||u.dono?'':`<button class="btn btn-sm" data-action="acc-usuario-ativo" data-email="${esc(u.email)}" data-on="${u.ativo?'0':'1'}" ${!u.ativo&&accCheio(emp)?'disabled title="Limite de acessos atingido"':''}>${u.ativo?'Bloquear':'Reativar'}</button>`}${u.online&&!me?`<button class="btn btn-sm" data-action="acc-liberar" data-email="${esc(u.email)}" title="Derruba a sessão em uso para a pessoa poder entrar em outra máquina">Liberar sessão</button>`:''}${u.dono&&!me?'':`<button class="btn btn-sm" data-action="acc-senha" data-email="${esc(u.email)}">Trocar senha</button>`}</div></div>`}).join('');
- return `${sel}<div class="acc-grid"><section class="card"><h3 class="card-title">Novo usuário${dono?' em '+esc(emp.nome):''}</h3>
-  <p class="acc-uso ${accCheio(emp)?'acc-cheio':''}">${accUsoTxt(emp)}</p>
-  ${accCheio(emp)?`<div class="notice">Limite de acessos atingido. ${dono?'Aumente o limite em Empresas → Editar dados e limite, ou bloqueie':'Bloqueie'} um usuário para liberar uma vaga${dono?'':', ou peça à FACSIM para ampliar o limite'}.</div>`:''}
-  <form id="accUserForm" class="acc-form"><input type="hidden" name="empresa" value="${esc(emp.id)}">
-  <div class="field"><label for="accNome">Nome</label><input class="input" id="accNome" name="nome" maxlength="80" autocomplete="off"></div>
-  <div class="field"><label for="accEmail">E-mail de login</label><input class="input" id="accEmail" name="email" type="email" required autocomplete="off"></div>
-  <div class="field"><label for="accPerfil">Perfil</label><select class="select" id="accPerfil" name="perfil">${Object.entries(PERFIL_TXT).map(([k,l])=>`<option value="${k}" ${k==='editor'?'selected':''}>${l} — ${PERFIL_DESC[k]}</option>`).join('')}</select></div>
-  <div class="field"><label for="accSenha">Senha inicial</label><div class="acc-pass"><input class="input" id="accSenha" name="senha" type="text" minlength="8" required autocomplete="new-password" value="${senhaForte()}"><button type="button" class="btn btn-sm" data-action="acc-gerar-senha">Gerar outra</button></div><small class="muted-small">Mínimo de 8 caracteres. Passe a senha para a pessoa por um canal seguro.</small></div>
-  <button type="submit" class="btn btn-primary" ${accBusy||accCheio(emp)?'disabled':''}>Criar login</button></form></section>
-  <section class="card"><div class="acc-head"><h3 class="card-title">Usuários de ${esc(emp.nome)}</h3><span class="muted-small">${fNum(emp.usuarios.length)} cadastrado(s)</span></div>
-  ${emp.usuarios.length?`<div class="acc-users">${rows}</div>`:'<p class="muted">Nenhum usuário ainda. Cadastre o primeiro administrador ao lado.</p>'}
-  <div class="notice acc-note"><b>Perfis:</b> ${Object.entries(PERFIL_TXT).map(([k,l])=>`${l} — ${PERFIL_DESC[k].toLowerCase()}`).join(' · ')}. Cada login funciona em um dispositivo por vez: se já estiver em uso, a segunda entrada é recusada.</div></section></div>`;
+  <div class="acc-row-actions"><button class="btn btn-sm" data-action="acc-usuario-editar" data-email="${esc(u.email)}">Editar</button>${u.dono&&!me?'':`<button class="btn btn-sm" data-action="acc-senha" data-email="${esc(u.email)}">Senha</button>`}${u.online&&!me?`<button class="btn btn-sm" data-action="acc-liberar" data-email="${esc(u.email)}" title="Derruba a sessão em uso para a pessoa poder entrar em outra máquina">Liberar sessão</button>`:''}${me||u.dono?'':`<button class="btn btn-sm ${u.ativo?'btn-danger-soft':''}" data-action="acc-usuario-ativo" data-email="${esc(u.email)}" data-on="${u.ativo?'0':'1'}" ${!u.ativo&&accCheio(emp)?'disabled title="Limite de acessos atingido"':''}>${u.ativo?'Bloquear':'Reativar'}</button>`}</div></article>`}).join('');
+ return `<div class="acc-bar">${dono?`<label class="acc-emp-pick"><span>Empresa</span><select class="select" id="accEmpSel">${emps.map(e=>`<option value="${esc(e.id)}" ${e.id===emp.id?'selected':''}>${esc(e.nome)}${e.ativo?'':' (bloqueada)'}</option>`).join('')}</select></label>`:''}
+  <input class="input acc-busca" id="accBusca" type="search" placeholder="Buscar nome, e-mail ou cargo" value="${esc(accBusca)}" aria-label="Buscar usuário">
+  <span class="acc-uso ${accCheio(emp)?'acc-cheio':''}">${accUsoTxt(emp)}</span>
+  <button type="button" class="btn btn-primary" data-action="acc-usuario-novo" data-empresa="${esc(emp.id)}" ${accCheio(emp)?'disabled title="Limite de acessos atingido"':''}>＋ Novo usuário</button></div>
+  ${accCheio(emp)?`<div class="notice">Limite de acessos atingido. ${dono?'Aumente o limite em Empresas → Editar cadastro, ou bloqueie':'Bloqueie'} um usuário para liberar uma vaga${dono?'':', ou peça à FACSIM para ampliar o limite'}.</div>`:''}
+  <section class="card acc-users-card"><div class="acc-head"><h3 class="card-title">Usuários de ${esc(emp.nome)}</h3><span class="muted-small">${fNum(emp.usuarios.length)} cadastrado(s)</span></div>
+  ${emp.usuarios.length?(U.length?`<div class="acc-users">${rows}</div>`:'<p class="muted">Nenhum usuário com essa busca.</p>'):'<p class="muted">Nenhum usuário ainda. Clique em “Novo usuário” para cadastrar o primeiro administrador.</p>'}
+  <p class="acc-note muted-small"><b>Perfis:</b> ${Object.entries(PERFIL_TXT).map(([k,l])=>`${l} — ${PERFIL_DESC[k].toLowerCase()}`).join(' · ')}. Cada login funciona em um dispositivo por vez.</p></section>`;
+}
+function accUsuarioModal(empId,u){
+ const emp=(accData.empresas||[]).find(e=>e.id===empId);
+ showModal(u?'Editar usuário':'Novo usuário',u?esc(u.email):'em '+esc(emp?.nome||''),
+ `${u?`<input type="hidden" name="email" value="${esc(u.email)}">`:`<input type="hidden" name="empresa" value="${esc(empId)}">`}
+ <div class="form-grid"><div class="field"><label for="auNome">Nome completo</label><input class="input" id="auNome" name="nome" maxlength="80" required value="${esc(u?nomeGente(u.nome):'')}" autocomplete="off"></div>
+ <div class="field"><label for="auCargo">Cargo / função</label><input class="input" id="auCargo" name="cargo" maxlength="60" value="${esc(u?.cargo||'')}" placeholder="Ex.: Supervisora de produção"></div>
+ ${u?'':`<div class="field"><label for="auMail">E-mail de login</label><input class="input" id="auMail" name="email" type="email" required autocomplete="off"></div>`}
+ <div class="field"><label for="auFone">Telefone / WhatsApp</label><input class="input" id="auFone" name="telefone" maxlength="16" inputmode="tel" value="${esc(fmtFone(u?.telefone))}" placeholder="(00) 00000-0000" data-mask="fone"></div>
+ ${u?'':`<div class="field"><label for="auPerfil">Perfil</label><select class="select" id="auPerfil" name="perfil">${Object.entries(PERFIL_TXT).map(([k,l])=>`<option value="${k}" ${k==='editor'?'selected':''}>${l} — ${PERFIL_DESC[k]}</option>`).join('')}</select></div>
+ <div class="field full"><label for="accSenha">Senha inicial</label><div class="acc-pass"><input class="input" id="accSenha" name="senha" type="text" minlength="8" required autocomplete="new-password" value="${senhaForte()}"><button type="button" class="btn btn-sm" data-action="acc-gerar-senha">Gerar outra</button></div><small class="muted-small">Mínimo de 8 caracteres. Passe a senha para a pessoa por um canal seguro.</small></div>`}</div>`,
+ u?'Salvar':'Criar login',u?'acc_user_editar':'acc_user_novo');
 }
 async function accRun(fn,msg){
  if(accBusy)return;accBusy=true;
@@ -333,8 +378,10 @@ function accClick(action,el){
   case 'acc-empresa-ativo':{const on=el.dataset.on==='1',e=accData.empresas.find(x=>x.id===el.dataset.id);
    if(!on&&!confirmar(`Bloquear o acesso de ${e?.nome}? Os usuários dela deixam de entrar, mas nenhum dado é apagado.`))return true;
    accRun(()=>window.GUT_API.empresaSave({id:el.dataset.id,ativo:on}),on?'Empresa reativada.':'Acesso da empresa bloqueado.');return true;}
-  case 'acc-renomear':{const e=accData.empresas.find(x=>x.id===el.dataset.id);
-   showModal('Editar empresa',esc(e?.nome||''),`<input type="hidden" name="id" value="${esc(el.dataset.id)}"><div class="field"><label for="accRen">Nome</label><input class="input" id="accRen" name="nome" required value="${esc(e?.nome||'')}"></div><div class="field"><label for="accRenDoc">CNPJ</label><input class="input" id="accRenDoc" name="documento" value="${esc(e?.documento||'')}"></div><div class="field"><label for="accRenLim">Limite de acessos ativos</label><input class="input" id="accRenLim" name="limite" type="number" min="1" step="1" placeholder="Sem limite" value="${e?.limite?esc(e.limite):''}"><small class="muted-small">Hoje em uso: ${fNum(accAtivos(e||{usuarios:[]}))}. Em branco = sem limite.</small></div>`,'Salvar','acc_empresa');return true;}
+  case 'acc-renomear':accEmpresaModal(accData.empresas.find(x=>x.id===el.dataset.id));return true;
+  case 'acc-empresa-nova':accEmpresaModal(null);return true;
+  case 'acc-usuario-novo':accUsuarioModal(el.dataset.empresa,null);return true;
+  case 'acc-usuario-editar':{let u=null,eid='';(accData.empresas||[]).forEach(e=>(e.usuarios||[]).forEach(x=>{if(x.email===el.dataset.email){u=x;eid=e.id;}}));if(u)accUsuarioModal(eid,u);return true;}
   case 'acc-usuario-ativo':{const on=el.dataset.on==='1';
    if(!on&&!confirmar(`Bloquear ${el.dataset.email}? A pessoa não consegue mais entrar até ser reativada.`))return true;
    accRun(()=>window.GUT_API.acessoSave({email:el.dataset.email,ativo:on}),on?'Usuário reativado.':'Usuário bloqueado.');return true;}
@@ -590,7 +637,7 @@ const novoEntry=(d)=>({volumes:[],bipeAtivo:false,modo:'producao',data:d||todayL
  ausTipo:'falta',ausMotivoId:'',ausAbonar:false,ausOutro:false,ausInicio:'',ausFim:'',motivo:'',colSetor:'',colInicio:'',colFim:'',consTipo:'proprio',consDe:'',consPecas:''});
 const modoProd=m=>m==='producao'||m==='conserto';
 let entry=novoEntry();
-function resetEntry(){const bipe=!!entry.bipeAtivo;entry=novoEntry(entry.data);entry.bipeAtivo=bipe;lastPreview=null;}
+function resetEntry(){const bipe=!!entry.bipeAtivo,vols=(entry.volumes||[]).length===1?entry.volumes:[],prod=entry.produto;entry=novoEntry(entry.data);entry.bipeAtivo=bipe;if(bipe&&vols.length){entry.volumes=[{id:vols[0].id,q:''}];entry.produto=prod;}lastPreview=null;}
 let lastPreview=null,previewSeq=0,previewTimer=null;
 const activeSlots=()=>(data.horarios||[]).filter(h=>h.ativo!==false).sort((a,b)=>toMin(a.inicio)-toMin(b.inicio));
 const activeEmployees=()=>data.funcionarios.filter(f=>f.ativo!==false);
@@ -750,7 +797,7 @@ function apontar(){
    <small class="muted-small">Use para períodos quebrados ou duas operações na mesma hora.</small>
   </div></div>
  <div class="entry-bottom">
-  <div class="field qty-field"><label for="entryRealizado">Peças realizadas</label><input class="input qty-input" type="number" inputmode="numeric" min="0" step="1" id="entryRealizado" value="${esc(entry.realizado)}" placeholder="0" required ${(entry.volumes||[]).length?'readonly title="Soma das peças dos volumes bipados"':''}></div>
+  <div class="field qty-field"><label for="entryRealizado">Peças realizadas</label><input class="input qty-input" type="number" inputmode="numeric" min="0" step="1" id="entryRealizado" value="${esc(entry.realizado)}" placeholder="0" required ${(entry.volumes||[]).length>1?'readonly title="Soma das peças dos volumes bipados"':''}></div>
   <div class="entry-preview" id="entryPreview"></div>
   <button type="submit" class="btn btn-primary entry-submit">Registrar apontamento</button>
  </div>`;
@@ -840,8 +887,11 @@ async function submitEntry(ev){
    if(min<=0||min>720)throw Error('O período deve ser maior que zero e não superar 12 horas.');
    const total=Number(entry.realizado);
    if(entry.realizado===''||!Number.isInteger(total)||total<0)throw Error('Peças realizadas devem ser um número inteiro (0 ou mais).');
+   const volsEnv=entry.bipeAtivo&&(entry.volumes||[]).length?entry.volumes.map(x=>({id:x.id,quantidade:entry.volumes.length===1?total:(Number(x.q)||0)})):null;
+   if(volsEnv){const idx=volumeIndex();volsEnv.forEach(x=>{const it=idx.get(String(x.id));if(!it)return;const feito=feitoVolRot(x.id,route.id),cabe=Math.max(0,it.v.quantidade-feito);
+    if(x.quantidade>cabe)throw Error(`OP ${it.c.op}: ${byId('processos',route.processo)?.nome||'esta operação'} já tem ${fNum(feito)} de ${fNum(it.v.quantidade)} peças cortadas. ${cabe?'Só cabem mais '+fNum(cabe)+'.':'A operação já está completa.'}`);});}
    if(button){button.disabled=true;button.textContent='Gravando...'}
-   const resEntry=await window.GUT_API.save('entry',{data:entry.data,funcionario:entry.funcionario,produto:entry.produto,processo:route.processo,roteiro:route.id,inicio:entry.inicio,fim:entry.fim,realizado:total,...(entry.bipeAtivo&&(entry.volumes||[]).length?{volumes:entry.volumes.map(x=>({id:x.id,quantidade:Number(x.q)||0}))}:{})});
+   const resEntry=await window.GUT_API.save('entry',{data:entry.data,funcionario:entry.funcionario,produto:entry.produto,processo:route.processo,roteiro:route.id,inicio:entry.inicio,fim:entry.fim,realizado:total,...(volsEnv?{volumes:volsEnv}:{})});
    if(route.qualidade&&resEntry?.id)abrirQualidadeDepois=resEntry.id;
    msg=`Apontamento registrado: ${first(byId('funcionarios',entry.funcionario)?.nome)} · ${hourLabel(entry.inicio,entry.fim)} · ${fNum(total)} peças.`;
   }else if(entry.modo==='conserto'){
@@ -1126,7 +1176,7 @@ function config(){return title('Configurações','Integração com Supabase, seg
  '<div class="separator"></div><p>Use o botão abaixo para sincronizar todos os cadastros e apontamentos.</p>'+
  '<button class="btn btn-primary" data-action="sincronizar">↻ Atualizar dados do Supabase</button></section>'+
  '<section class="card config-block"><h3>Corte e lotes</h3><p>Lance o corte com OP e peças, gere o lote do mês (ex.: <b>01-11-26</b>) dividido em volumes com etiqueta QR e bipe os volumes no apontamento para dar baixa por operação.</p>'+
- (data.perfil==='admin'?'<label class="switch-row"><input type="checkbox" data-action="cfg-corte-toggle" '+(data.usaCorte?'checked':'')+'> <span><b>Usar corte</b><small>'+(data.usaCorte?'Ligado: menu “Corte e lotes” e bipe no apontamento.':'Desligado.')+'</small></span></label>'+(data.usaCorte?'<label class="switch-row"><input type="checkbox" data-action="cfg-grade-toggle" '+(data.corteGrade?'checked':'')+'> <span><b>Corte com cor e grade</b><small>'+(data.corteGrade?'Ligado: cores × folhas e tamanhos × riscos, com sublotes por cor e tamanho.':'Desligado: o corte é só OP, produto, peças e volumes.')+'</small></span></label>':''):'<p class="muted-small">'+(data.usaCorte?'Ligado nesta empresa.':'Desligado nesta empresa. Peça a um administrador para ligar.')+'</p>')+'</section>';
+ (data.perfil==='admin'?'<label class="switch-row"><input type="checkbox" data-action="cfg-corte-toggle" '+(data.usaCorte?'checked':'')+'> <span><b>Usar corte</b><small>'+(data.usaCorte?'Ligado: menu “Corte e lotes” e bipe no apontamento.':'Desligado.')+'</small></span></label>':'<p class="muted-small">'+(data.usaCorte?'Ligado nesta empresa.':'Desligado nesta empresa. Peça a um administrador para ligar.')+'</p>')+'</section>';
 }
 
 /* ===================== BONIFICAÇÃO ===================== */
@@ -1550,9 +1600,18 @@ async function handleSubmit(ev){
   {const col={sector:'setores',group:'grupos',machine:'maquinas',function:'funcoes',product:'produtos',process:'processos'}[formType];
    if(col&&v('nome')){const nm=v('nome').toLowerCase(),morto=(data[col]||[]).find(x=>x.ativo===false&&String(x.nome||'').trim().toLowerCase()===nm&&(formType!=='group'||x.setor===v('setor')));
     if(morto){toast('“'+morto.nome+'” já existe e está desativado. Clique em “Mostrar desativados” e use Reativar.');return;}}}
-  if(formType==='acc_empresa'||formType==='acc_senha'){
+  if(formType==='acc_empresa'||formType==='acc_senha'||formType==='acc_user_novo'||formType==='acc_user_editar'){
+  if(formType==='acc_empresa'){if(!v('nome')){toast('Informe o nome da empresa.');return;}
+   const uf=v('uf');if(uf&&uf.length!==2){toast('A UF tem 2 letras (ex.: SP).');return;}
+   const p={nome:v('nome'),documento:soDig(v('documento'))||v('documento'),razaoSocial:v('razaoSocial'),responsavel:v('responsavel'),telefone:soDig(v('telefone')),email:v('email').toLowerCase(),cidade:v('cidade'),uf:uf.toUpperCase(),observacoes:v('observacoes'),limite:v('limite')};
+   const novo=!v('id');if(!novo)p.id=v('id');closeModal();
+   accRun(async()=>{const r=await window.GUT_API.empresaSave(p);if(novo){accEmpresa=r.id;sub.acessos='usuarios';}return r;},novo?'Empresa '+p.nome+' criada. Agora cadastre o administrador dela.':'Cadastro da empresa atualizado.');return;}
+  if(formType==='acc_user_novo'){if(v('senha').length<8){toast('A senha precisa ter pelo menos 8 caracteres.');return;}
+   const p={acao:'criar',empresa:v('empresa'),nome:v('nome'),email:v('email').toLowerCase(),perfil:v('perfil'),senha:v('senha')},extra={email:p.email,cargo:v('cargo'),telefone:soDig(v('telefone'))};closeModal();
+   accRun(async()=>{const r=await window.GUT_API.acessoFn(p);if(extra.cargo||extra.telefone)await window.GUT_API.acessoSave(extra);return r;},'Login criado. Passe o e-mail e a senha inicial para '+(p.nome||p.email)+'.');return;}
+  if(formType==='acc_user_editar'){const p={email:v('email'),nome:v('nome'),cargo:v('cargo'),telefone:soDig(v('telefone'))};closeModal();accRun(()=>window.GUT_API.acessoSave(p),'Usuário atualizado.');return;}
   closeModal();
-  if(formType==='acc_empresa')accRun(()=>window.GUT_API.empresaSave({id:v('id'),nome:v('nome'),documento:v('documento'),limite:v('limite')}),'Empresa atualizada.');
+  if(false){}
   else{if(v('senha').length<8){toast('A senha precisa ter pelo menos 8 caracteres.');return;}accRun(()=>window.GUT_API.acessoFn({acao:'senha',email:v('email'),senha:v('senha')}),'Senha trocada. Passe a nova senha para a pessoa.');}
   return;
  }
@@ -1693,6 +1752,7 @@ document.addEventListener('change',ev=>{const t=ev.target;
  if(t.id==='linkProc'){const box=document.querySelector('.link-novo');if(box){box.hidden=t.value!=='novo';const i=box.querySelector('input');i.required=t.value==='novo';if(t.value==='novo')i.focus();}return;}
  if(t.id==='impFile'&&t.files?.[0]){impLerArquivo(t.files[0]);return;}
  if(t.id==='accEmpSel'){accEmpresa=t.value;render();return;}
+ if(t.dataset?.mask==='doc'){t.value=fmtDoc(t.value);} if(t.dataset?.mask==='fone'){t.value=fmtFone(t.value);}
  if(t.classList?.contains('acc-perfil')){accRun(()=>window.GUT_API.acessoSave({email:t.dataset.email,perfil:t.value}),'Perfil alterado para '+PERFIL_TXT[t.value]+'.');return;}
  if(t.classList?.contains('sal-nivel')){const ns=(bonusData?.niveisSalario||[]).find(x=>String(x.nivel)===t.value);const inp=$('#sal-'+t.dataset.func);if(ns&&inp){inp.value=ns.salario;inp.classList.add('flash');setTimeout(()=>inp.classList.remove('flash'),700);}return;}
  if(t.id==='filterInicio'||t.id==='dashInicio'){filters.inicio=t.value;render();}
@@ -1723,8 +1783,9 @@ document.addEventListener('change',ev=>{const t=ev.target;
  if(t.id==='setor'&&$('#employeeGrupo'))updateEmployeeGroups();
 });
 document.addEventListener('input',ev=>{
+ if(ev.target.id==='accBusca'){accBusca=ev.target.value;const pos=ev.target.selectionStart;render();const el=$('#accBusca');if(el){el.focus();el.setSelectionRange(pos,pos)}return;}
  if(ev.target.id==='employeeSearch'){search=ev.target.value;const pos=ev.target.selectionStart;render();const el=$('#employeeSearch');el.focus();el.setSelectionRange(pos,pos)}
- if(ev.target.id==='entryRealizado'){entry.realizado=ev.target.value;paintPreview();}
+ if(ev.target.id==='entryRealizado'){entry.realizado=ev.target.value;paintPreview();if((entry.volumes||[]).length===1){const box=document.querySelector('.bipe-box');if(box){const tmp=document.createElement('div');tmp.innerHTML=bipeBar();try{box.replaceWith(tmp.firstElementChild);}catch(_){}}}}
  if(ev.target.id==='consPecas')entry.consPecas=ev.target.value;
  if(['ausInicio','ausFim','colInicio','colFim'].includes(ev.target.id)){entry[ev.target.id]=ev.target.value;
    const m=$('#ausMin');if(m){const n=minutosAusencia(entry.ausInicio,entry.ausFim,entry.data);m.textContent=n?hhmm(n)+' de ausência (sem contar o intervalo)':'Informe o horário em que a pessoa não trabalhou.';}
@@ -1754,7 +1815,7 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape')closeModal()});
    Usa os globais do app (data, entry, esc, byId, fNum, fDate, toast...).
    Carregado antes do app.js; as funções só rodam depois que tudo carregou.
    ===================================================================== */
-let corteForm = { op: '', produto: '', data: '', total: '', porVol: '', vols: [] };
+let corteForm = { op: '', cliente: '', produto: '', data: '', total: '', porVol: '', vols: [], obs: '' };
 let corteFiltro = 'abertos', corteBusca = '';
 const JSQR_LIB = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
 
@@ -1767,11 +1828,17 @@ function volumeIndex() {
   return m;
 }
 const normCod = s => String(s || '').trim().toUpperCase().replace(/\s+/g, '').replace(/^.*[\/|:]/, '');
-function acharVolume(codigo) {
+function acharVolume(codigo, rotId) {
   const k = normCod(codigo);
   for (const c of cortesLista()) for (const v of (c.volumes || [])) if (String(v.codigo).toUpperCase() === k) return { v, c };
-  return null;
+  // digitou a OP: pega o corte dessa OP que ainda tem saldo (o mais antigo primeiro)
+  const op = String(codigo || '').trim().toUpperCase();
+  const cs = cortesLista().filter(c => String(c.op || '').trim().toUpperCase() === op).sort((a, b) => String(a.data).localeCompare(String(b.data)) || Number(a.id) - Number(b.id));
+  for (const c of cs) for (const v of (c.volumes || [])) if (!rotId || feitoVolRot(v.id, rotId) < v.quantidade) return { v, c };
+  return cs.length && (cs[0].volumes || [])[0] ? { v: cs[0].volumes[0], c: cs[0] } : null;
 }
+const corteUnico = c => (c.volumes || []).length <= 1;
+const pctCorte = (c, r) => r.prontas == null || !c.quantidade ? 0 : Math.min(100, Math.round(r.prontas * 100 / c.quantidade));
 /* baixa: quanto de cada volume já passou em cada operação (roteiro) */
 function baixas() {
   const lanc = new Map((data.lancamentos || []).map(l => [String(l.id), l]));
@@ -1828,7 +1895,7 @@ function dividirVolumes(total, por) {
 }
 
 /* ---------- cor e grade (opcional por empresa) ---------- */
-const usaGrade = () => usaCorte() && !!data.corteGrade;
+const usaGrade = () => false; // corte é por OP e quantidade total (grade/volumes não servem para o apontamento de hora em hora)
 const coresAtivas = () => (data.cores || []).filter(x => x.ativo !== false);
 const tamAtivos = () => (data.tamanhos || []).filter(x => x.ativo !== false).sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || String(a.nome).localeCompare(String(b.nome)));
 const corNome = id => (data.cores || []).find(x => String(x.id) === String(id))?.nome || '';
@@ -1897,39 +1964,40 @@ function cortePagina() {
   const prods = cadAtivos(data.produtos);
   const vols = corteForm.vols.length ? corteForm.vols : dividirVolumes(corteForm.total, corteForm.porVol);
   const soma = vols.reduce((s, q) => s + (Number(q) || 0), 0);
+  const opIgual = corteForm.op ? cortesLista().filter(c => String(c.op).trim().toUpperCase() === String(corteForm.op).trim().toUpperCase()) : [];
   const novo = !canEdit() ? '' : `<section class="card corte-novo">
-   <div class="section-head"><div><h3 class="section-title">Novo corte</h3><p class="section-sub">Gera o lote <b class="lote-prox">${esc(proximoLote(corteForm.data))}</b> com as etiquetas dos volumes.</p></div></div>
+   <div class="section-head"><div><h3 class="section-title">Novo corte</h3><p class="section-sub">Gera o lote <b class="lote-prox">${esc(proximoLote(corteForm.data))}</b> e uma etiqueta para o corte inteiro.</p></div></div>
    <form id="corteForm" data-type="corte_novo" class="corte-form" novalidate>
-    <div class="corte-grid">
+    <div class="corte-grid corte-grid-op">
      <div class="field"><label for="cOp">OP</label><input class="input" id="cOp" name="op" value="${esc(corteForm.op)}" placeholder="Ex.: 4587" required autocomplete="off"></div>
+     <div class="field"><label for="cCli">Cliente</label><input class="input" id="cCli" name="cliente" value="${esc(corteForm.cliente || '')}" placeholder="Nome do cliente" autocomplete="off" list="cliLista"><datalist id="cliLista">${[...new Set(cortesLista().map(c => c.cliente).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
      <div class="field"><label for="cProd">Produto</label><select class="select" id="cProd" name="produto" required><option value="">Selecione o produto</option>${prods.map(p => `<option value="${esc(p.id)}" ${p.id === corteForm.produto ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div>
+     <div class="field"><label for="cTotal">Peças cortadas</label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cTotal" name="total" value="${esc(corteForm.total)}" placeholder="0" required></div>
      <div class="field"><label for="cData">Data do corte</label><input class="input" type="date" id="cData" name="data" value="${esc(corteForm.data)}" required></div>
-     ${usaGrade() ? '' : `<div class="field"><label for="cTotal">Peças cortadas</label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cTotal" name="total" value="${esc(corteForm.total)}" placeholder="0" required></div>`}
-     <div class="field"><label for="cPor">Peças por volume <span class="muted-small">(opcional)</span></label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cPor" name="porVol" value="${esc(corteForm.porVol)}" placeholder="${usaGrade() ? '1 volume por cor/tamanho' : 'Tudo em 1 volume'}"></div>
+     <div class="field"><label for="cObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="cObs" name="observacao" value="${esc(corteForm.obs || '')}" autocomplete="off"></div>
     </div>
-    ${usaGrade() ? gradeBuilder() : vols.length ? `<div class="vol-preview"><div class="vol-preview-head"><b>${vols.length} volume(s)</b><span>${fNum(soma)} peças${corteForm.total && soma !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''}</span><small class="muted-small">Ajuste a quantidade de algum volume se precisar.</small></div>
-      <div class="vol-chips">${vols.map((q, i) => `<label class="vol-chip"><span>V${i + 1}</span><input type="number" min="1" step="1" inputmode="numeric" data-volq="${i}" value="${esc(q)}" aria-label="Peças do volume ${i + 1}"></label>`).join('')}</div></div>` : ''}
-    <div class="corte-actions"><button type="submit" class="btn btn-primary">Gerar lote e etiquetas</button></div>
+    ${opIgual.length ? `<p class="corte-aviso">A OP <b>${esc(corteForm.op)}</b> já tem ${opIgual.length} corte(s): ${opIgual.map(c => `lote ${esc(c.numero)} (${fNum(c.quantidade)} pç)`).join(', ')}. Se for o mesmo corte, use <b>Editar</b> no lote em vez de lançar de novo.</p>` : ''}
+    <div class="corte-actions"><button type="submit" class="btn btn-primary">Gerar corte e etiqueta</button></div>
    </form></section>`;
   const b = corteBusca.trim().toLowerCase();
   const linhas = cortesLista().map(c => ({ c, r: resumoCorte(c) }))
     .filter(x => corteFiltro === 'todos' || (corteFiltro === 'abertos' ? x.r.aberto : !x.r.aberto))
-    .filter(x => !b || [x.c.numero, x.c.op, byId('produtos', x.c.produto)?.nome].some(s => String(s || '').toLowerCase().includes(b)));
+    .filter(x => !b || [x.c.numero, x.c.op, x.c.cliente, byId('produtos', x.c.produto)?.nome].some(s => String(s || '').toLowerCase().includes(b)));
   const cont = k => cortesLista().filter(c => k === 'todos' || (k === 'abertos' ? resumoCorte(c).aberto : !resumoCorte(c).aberto)).length;
-  const lista = `<section class="card"><div class="section-head"><div><h3 class="section-title">Lotes</h3><p class="section-sub">Baixa pela operação final do roteiro: o que ficou pronto contra o que foi cortado.</p></div>
+  const lista = `<section class="card"><div class="section-head"><div><h3 class="section-title">Cortes</h3><p class="section-sub">O percentual finalizado é o que já passou pela operação final do roteiro (ex.: embalagem) contra o que foi cortado.</p></div>
     <div class="lote-tools"><div class="seg">${[['abertos', 'Em aberto'], ['fechados', 'Finalizados'], ['todos', 'Todos']].map(([k, l]) => `<button type="button" class="seg-btn${corteFiltro === k ? ' on' : ''}" data-action="corte-filtro" data-k="${k}">${l} <small>${cont(k)}</small></button>`).join('')}</div>
-    <input class="input lote-busca" id="loteBusca" type="search" placeholder="Buscar lote, OP ou produto" value="${esc(corteBusca)}"></div></div>
-   <div class="table-wrap"><table class="table table-cards lote-table"><thead><tr><th>Lote</th><th>OP</th><th>Produto</th><th>Corte</th><th>Peças prontas</th><th>Situação</th><th></th></tr></thead><tbody>
+    <input class="input lote-busca" id="loteBusca" type="search" placeholder="Buscar OP, cliente, lote ou produto" value="${esc(corteBusca)}"></div></div>
+   <div class="table-wrap"><table class="table table-cards lote-table"><thead><tr><th>OP</th><th>Cliente</th><th>Produto</th><th>Cortado</th><th>Finalizado</th><th>Situação</th><th></th></tr></thead><tbody>
    ${linhas.length ? linhas.map(({ c, r }) => {
-      const pct = r.prontas == null ? 0 : Math.min(100, r.prontas * 100 / c.quantidade);
-      return `<tr>${td('Lote', `<button type="button" class="lote-num" data-action="corte-ver" data-id="${esc(c.id)}">${esc(c.numero)}</button>`, 'strong card-title')}${td('OP', esc(c.op))}${td('Produto', esc(byId('produtos', c.produto)?.nome || '—'))}
-      ${td('Corte', `<b>${fNum(c.quantidade)}</b> pç<small class="cell-sub">${esc(fDate(c.data))} · ${(c.volumes || []).length} vol.${(c.itens || []).length ? ` · ${new Set(c.itens.map(i => i.cor)).size} cor(es) · ${new Set(c.itens.map(i => i.tamanho)).size} tam.` : ''}</small>`)}
-      ${td('Peças prontas', r.fin ? `<div class="lote-prog"><span class="bar"><i class="${r.status}" style="width:${pct}%"></i></span><small>${fNum(r.prontas)} de ${fNum(c.quantidade)}</small></div>` : '<small class="muted-small">Produto sem operação final</small>')}
+      const pct = pctCorte(c, r);
+      return `<tr>${td('OP', `<button type="button" class="lote-num" data-action="corte-ver" data-id="${esc(c.id)}">${esc(c.op)}</button><small class="cell-sub">lote ${esc(c.numero)}</small>`, 'strong card-title')}${td('Cliente', c.cliente ? esc(c.cliente) : '<span class="muted-small">—</span>')}${td('Produto', esc(byId('produtos', c.produto)?.nome || '—'))}
+      ${td('Cortado', `<b>${fNum(c.quantidade)}</b> pç<small class="cell-sub">${esc(fDate(c.data))}${corteUnico(c) ? '' : ' · ' + (c.volumes || []).length + ' vol.'}</small>`)}
+      ${td('Finalizado', r.fin ? `<div class="lote-prog"><span class="bar"><i class="${r.status}" style="width:${pct}%"></i></span><small><b>${pct}%</b> · ${fNum(r.prontas)} de ${fNum(c.quantidade)}</small></div>` : '<small class="muted-small">Produto sem operação final</small>')}
       ${td('Situação', `<span class="lote-st ${r.status}">${esc(r.rotulo)}</span>`)}
-      ${td('Ações', `<span class="lanc-actions"><button type="button" class="text-btn" data-action="corte-ver" data-id="${esc(c.id)}">Ver baixa</button><button type="button" class="text-btn" data-action="corte-imprimir" data-id="${esc(c.id)}">Etiquetas</button></span>`)}</tr>`;
+      ${td('Ações', `<span class="lanc-actions"><button type="button" class="text-btn" data-action="corte-ver" data-id="${esc(c.id)}">Ver andamento</button><button type="button" class="text-btn" data-action="corte-imprimir" data-id="${esc(c.id)}">Etiqueta</button></span>`)}</tr>`;
     }).join('') : `<tr><td colspan="7" class="empty-row">${cortesLista().length ? 'Nenhum lote neste filtro.' : 'Nenhum corte lançado ainda.'}</td></tr>`}
    </tbody></table></div></section>`;
-  return title('Corte e lotes', 'Lance o corte, imprima as etiquetas dos volumes e acompanhe a baixa em cada operação.') + novo + cadastroGrade() + lista;
+  return title('Corte e lotes', 'Lance o corte pela OP, imprima a etiqueta e acompanhe a produção de hora em hora até a embalagem.') + novo + cadastroGrade() + lista;
 }
 
 /* ---------- detalhe do lote (baixa) ---------- */
@@ -1941,16 +2009,16 @@ function corteDetalhe(id) {
       return `<div class="baixa-op${o.r.final ? ' final' : ''}"><div class="baixa-op-top"><b>${esc(o.r.etapa || '')}. ${esc(byId('processos', o.r.processo)?.nome || 'Operação')}</b>${o.r.final ? '<span class="final-flag">FINAL</span>' : ''}${o.r.ativo === false ? '<span class="muted-small">fora do roteiro</span>' : ''}
         <span class="baixa-num">${fNum(o.feito)} / ${fNum(c.quantidade)}</span></div>
         <span class="bar"><i class="${st}" style="width:${pct}%"></i></span>
-        <small class="baixa-msg ${st}">${o.excesso > 0 ? `${fNum(o.excesso)} peça(s) a mais que o cortado` : o.volExcedido ? 'Algum volume passou da quantidade da etiqueta' : o.falta > 0 ? (o.feito ? `faltam ${fNum(o.falta)}` : 'não iniciada') : 'completa'}</small></div>`;
+        <small class="baixa-msg ${st}">${o.excesso > 0 ? `${fNum(o.excesso)} peça(s) a mais que o cortado` : o.volExcedido ? 'Algum volume passou da quantidade da etiqueta' : o.falta > 0 ? (o.feito ? `${Math.round(o.feito * 100 / c.quantidade)}% · faltam ${fNum(o.falta)}` : 'não iniciada') : 'completa'}</small></div>`;
     }).join('')}</div>` : '<p class="muted-small">O produto não tem operações no roteiro.</p>';
   const mat = `<div class="table-wrap"><table class="table vol-matriz"><thead><tr><th>Volume</th><th>Peças</th>${rota.map(o => `<th title="${esc(byId('processos', o.processo)?.nome || '')}">${esc(o.etapa || '')}${o.final ? '★' : ''}</th>`).join('')}</tr></thead><tbody>
     ${(c.volumes || []).map(v => `<tr><td><b>V${v.numero}</b>${volItem(c, v) ? ` <span class="vm-desc">${esc(volDesc(c, v))}</span>` : ''} <small class="muted-small">${esc(v.codigo)}</small></td><td>${fNum(v.quantidade)}</td>${rota.map(o => { const f = feitoVolRot(v.id, o.id); const st = f > v.quantidade ? 'excesso' : f >= v.quantidade ? 'ok' : f > 0 ? 'andamento' : 'novo'; return `<td class="vm ${st}">${f ? fNum(f) : '·'}</td>`; }).join('')}</tr>`).join('')}
     </tbody></table></div><p class="muted-small vm-leg"><span class="vm ok">completo</span> <span class="vm andamento">parcial</span> <span class="vm excesso">passou</span> · ★ operação final · as colunas são as etapas do roteiro</p>`;
-  const body = `<div class="lote-head"><div><span class="muted-small">Lote</span><b class="lote-big">${esc(c.numero)}</b></div><div><span class="muted-small">OP</span><b>${esc(c.op)}</b></div><div><span class="muted-small">Produto</span><b>${esc(byId('produtos', c.produto)?.nome || '—')}</b></div><div><span class="muted-small">Cortado</span><b>${fNum(c.quantidade)} pç · ${(c.volumes || []).length} vol.</b></div><div><span class="muted-small">Situação</span><span class="lote-st ${r.status}">${esc(r.rotulo)}</span></div></div>
+  const body = `<div class="lote-head"><div><span class="muted-small">OP</span><b class="lote-big">${esc(c.op)}</b></div><div><span class="muted-small">Cliente</span><b>${esc(c.cliente || '—')}</b></div><div><span class="muted-small">Produto</span><b>${esc(byId('produtos', c.produto)?.nome || '—')}</b></div><div><span class="muted-small">Cortado</span><b>${fNum(c.quantidade)} pç</b></div><div><span class="muted-small">Finalizado</span><b>${r.fin ? pctCorte(c, r) + '%' : '—'}</b></div><div><span class="muted-small">Situação</span><span class="lote-st ${r.status}">${esc(r.rotulo)}</span></div></div>
     ${c.observacao ? `<p class="muted-small">${esc(c.observacao)}</p>` : ''}
-    <h4 class="baixa-tit">Baixa por operação</h4>${opsHtml}${gradeBaixa(c)}<h4 class="baixa-tit">Por volume</h4>${mat}
-    <div class="lote-foot"><button type="button" class="btn" data-action="corte-imprimir" data-id="${esc(c.id)}">🖨 Imprimir etiquetas</button>${canEdit() ? `<button type="button" class="btn" data-action="corte-editar" data-id="${esc(c.id)}">Editar OP / volumes</button><button type="button" class="btn danger-outline" data-action="corte-excluir" data-id="${esc(c.id)}">Excluir lote</button>` : ''}</div>`;
-  showModal('Lote ' + c.numero, `Cortado em ${fDate(c.data)}`, body, 'Fechar', 'corte_ver', 'modal-wide');
+    <h4 class="baixa-tit">Andamento por operação</h4>${opsHtml}${gradeBaixa(c)}${corteUnico(c) ? '' : `<h4 class="baixa-tit">Por volume</h4>${mat}`}
+    <div class="lote-foot"><button type="button" class="btn" data-action="corte-imprimir" data-id="${esc(c.id)}">🖨 Imprimir etiqueta</button>${canEdit() ? `<button type="button" class="btn" data-action="corte-editar" data-id="${esc(c.id)}">Editar corte</button><button type="button" class="btn danger-outline" data-action="corte-excluir" data-id="${esc(c.id)}">Excluir corte</button>` : ''}</div>`;
+  showModal('OP ' + c.op, `Lote ${esc(c.numero)} · cortado em ${fDate(c.data)}`, body, 'Fechar', 'corte_ver', 'modal-wide');
   const sb = document.querySelector('#modalForm [type=submit]'); if (sb) sb.dataset.fechar = '1';
 }
 function gradeBaixa(c) {
@@ -1972,10 +2040,11 @@ function corteEditar(id) {
   const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
   const body = `<div class="form-grid"><input type="hidden" name="id" value="${esc(c.id)}">
     <div class="field"><label for="ceOp">OP</label><input class="input" id="ceOp" name="op" value="${esc(c.op)}" required></div>
+    <div class="field"><label for="ceCli">Cliente</label><input class="input" id="ceCli" name="cliente" value="${esc(c.cliente || '')}"></div>
     <div class="field full"><label for="ceObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="ceObs" name="observacao" value="${esc(c.observacao || '')}"></div>
-    <div class="field full"><label>Peças por volume</label><div class="vol-chips">${(c.volumes || []).map(v => `<label class="vol-chip" title="${esc(volDesc(c, v))}"><span>V${v.numero}${volItem(c, v) ? ' · ' + esc(tamNome(volItem(c, v).tamanho)) : ''}</span><input type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(v.id)}" value="${esc(v.quantidade)}"></label>`).join('')}</div>
-    <small class="muted-small">Se mudar as quantidades, reimprima as etiquetas.</small></div></div>`;
-  showModal('Editar lote ' + c.numero, esc(byId('produtos', c.produto)?.nome || ''), body, 'Salvar alterações', 'corte_editar');
+    ${corteUnico(c) && (c.volumes || [])[0] ? `<div class="field"><label for="ceQ">Peças cortadas</label><input class="input" id="ceQ" type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(c.volumes[0].id)}" value="${esc(c.volumes[0].quantidade)}"><small class="muted-small">Não pode ficar abaixo do que já foi lançado em alguma operação.</small></div>` : `<div class="field full"><label>Peças por volume</label><div class="vol-chips">${(c.volumes || []).map(v => `<label class="vol-chip" title="${esc(volDesc(c, v))}"><span>V${v.numero}${volItem(c, v) ? ' · ' + esc(tamNome(volItem(c, v).tamanho)) : ''}</span><input type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(v.id)}" value="${esc(v.quantidade)}"></label>`).join('')}</div>
+    <small class="muted-small">Se mudar as quantidades, reimprima as etiquetas.</small></div>`}</div>`;
+  showModal('Editar corte · OP ' + c.op, esc(byId('produtos', c.produto)?.nome || ''), body, 'Salvar alterações', 'corte_editar');
 }
 async function corteExcluir(id) {
   const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
@@ -2002,29 +2071,27 @@ async function corteSubmit(form, type, button) {
       toast(`Lote ${r?.numero} gerado: ${r?.sublotes} sublote(s), ${r?.volumes} volume(s), ${fNum(r?.quantidade ?? total)} peças.`);
       if (r?.id && confirmar(`Lote ${r.numero} gerado. Imprimir as ${r.volumes} etiqueta(s) agora?`)) corteImprimir(r.id);
     } else if (type === 'corte_novo') {
-      const op = String(form.op.value || '').trim(), prod = form.produto.value, total = parseInt(form.total.value, 10);
+      const op = String(form.op.value || '').trim(), prod = form.produto.value, total = parseInt(form.total.value, 10), cliente = String(form.cliente.value || '').trim();
       if (!op) throw Error('Informe a OP.');
       if (!prod) throw Error('Escolha o produto.');
       if (!(total > 0)) throw Error('Informe as peças cortadas.');
-      const vols = (corteForm.vols.length ? corteForm.vols : dividirVolumes(total, form.porVol.value)).map(q => parseInt(q, 10));
-      if (!vols.length || vols.some(q => !(q > 0))) throw Error('Cada volume precisa ter pelo menos 1 peça.');
-      const soma = vols.reduce((s, q) => s + q, 0);
-      if (soma !== total && !confirmar(`A soma dos volumes (${fNum(soma)}) é diferente das peças cortadas (${fNum(total)}). O lote será gravado com ${fNum(soma)} peças. Continuar?`)) return;
+      const igual = cortesLista().filter(c => String(c.op).trim().toUpperCase() === op.toUpperCase());
+      if (igual.length && !confirmar(`A OP ${op} já tem corte lançado (${igual.map(c => 'lote ' + c.numero).join(', ')}). Lançar outro corte para a mesma OP?`)) return;
       if (button) { button.disabled = true; button.textContent = 'Gerando...'; }
-      const r = await window.GUT_API.corte('criar', { op, produto: prod, data: form.data.value, volumes: vols });
-      corteForm = { op: '', produto: prod, data: form.data.value, total: '', porVol: form.porVol.value, vols: [] };
+      const r = await window.GUT_API.corte('criar', { op, cliente, produto: prod, data: form.data.value, observacao: String(form.observacao.value || '').trim(), volumes: [total] });
+      corteForm = { op: '', cliente: '', produto: '', data: form.data.value, total: '', porVol: '', vols: [], obs: '' };
       await loadData();
-      toast(`Lote ${r?.numero} gerado: ${r?.volumes} volume(s), ${fNum(r?.quantidade)} peças.`);
-      if (r?.id && confirmar(`Lote ${r.numero} gerado. Imprimir as ${r.volumes} etiqueta(s) agora?`)) corteImprimir(r.id);
+      toast(`Corte da OP ${op} gerado: lote ${r?.numero}, ${fNum(r?.quantidade)} peças.`);
+      if (r?.id && confirmar(`Corte da OP ${op} gerado (lote ${r.numero}). Imprimir a etiqueta agora?`)) corteImprimir(r.id);
     } else if (type === 'corte_editar') {
       const fd = new FormData(form), vols = [];
       fd.forEach((v, k) => { if (k.startsWith('vol_')) vols.push({ id: k.slice(4), quantidade: parseInt(v, 10) }); });
       if (vols.some(v => !(v.quantidade > 0))) throw Error('Cada volume precisa ter pelo menos 1 peça.');
       if (button) { button.disabled = true; button.textContent = 'Gravando...'; }
-      await window.GUT_API.corte('editar', { id: fd.get('id'), op: fd.get('op'), observacao: fd.get('observacao'), volumes: vols });
-      closeModal(); await loadData(); toast('Lote atualizado.');
+      await window.GUT_API.corte('editar', { id: fd.get('id'), op: fd.get('op'), cliente: fd.get('cliente') ?? undefined, observacao: fd.get('observacao'), volumes: vols });
+      closeModal(); await loadData(); toast('Corte atualizado.');
     } else if (type === 'corte_ver') { closeModal(); }
-  } catch (e) { toast('Não foi possível gravar: ' + (e.message || String(e))); if (button) { button.disabled = false; button.textContent = type === 'corte_novo' ? 'Gerar lote e etiquetas' : 'Salvar alterações'; } }
+  } catch (e) { toast('Não foi possível gravar: ' + (e.message || String(e))); if (button) { button.disabled = false; button.textContent = type === 'corte_novo' ? 'Gerar corte e etiqueta' : 'Salvar alterações'; } }
 }
 
 /* ---------- etiquetas para imprimir ---------- */
@@ -2033,11 +2100,12 @@ function corteImprimir(id) {
   const w = window.open('', '_blank');
   if (!w) { toast('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
   const prod = byId('produtos', c.produto)?.nome || '', emp = data.empresa?.nome || '', n = (c.volumes || []).length;
-  const tickets = (c.volumes || []).map(v => `<article class="tk${volItem(c, v) ? ' tk-grade' : ''}"><header><span>${esc(emp)}</span><span>${esc(fDate(c.data))}</span></header>
-    <div class="tk-body"><div class="tk-info"><small>LOTE</small><b class="tk-lote">${esc(c.numero)}</b>${volItem(c, v) ? `<div class="tk-sub">SUBLOTE ${esc(subNum(c, v))}</div>` : ''}<div class="tk-vol">VOLUME <b>${v.numero}</b> / ${n}</div>
-      <dl><dt>Produto</dt><dd>${esc(prod)}</dd>${volItem(c, v) ? `<dt>Cor/Tam.</dt><dd class="tk-ct">${esc(corNome(volItem(c, v).cor))} · <b>${esc(tamNome(volItem(c, v).tamanho))}</b></dd>` : ''}<dt>OP</dt><dd>${esc(c.op)}</dd><dt>Peças</dt><dd class="tk-q">${fNum(v.quantidade)}</dd></dl></div>
+  const un = corteUnico(c);
+  const tickets = (c.volumes || []).map(v => `<article class="tk${volItem(c, v) ? ' tk-grade' : ''}${un ? ' tk-un' : ''}"><header><span>${esc(emp)}</span><span>Corte ${esc(fDate(c.data))}</span></header>
+    <div class="tk-body"><div class="tk-info">${un ? `<small>OP</small><b class="tk-lote">${esc(c.op)}</b>${c.cliente ? `<div class="tk-cli">${esc(c.cliente)}</div>` : ''}<div class="tk-vol">LOTE <b>${esc(c.numero)}</b></div>` : `<small>LOTE</small><b class="tk-lote">${esc(c.numero)}</b>${volItem(c, v) ? `<div class="tk-sub">SUBLOTE ${esc(subNum(c, v))}</div>` : ''}<div class="tk-vol">VOLUME <b>${v.numero}</b> / ${n}</div>`}
+      <dl><dt>Produto</dt><dd>${esc(prod)}</dd>${volItem(c, v) ? `<dt>Cor/Tam.</dt><dd class="tk-ct">${esc(corNome(volItem(c, v).cor))} · <b>${esc(tamNome(volItem(c, v).tamanho))}</b></dd>` : ''}${un ? '' : `<dt>OP</dt><dd>${esc(c.op)}</dd>${c.cliente ? `<dt>Cliente</dt><dd>${esc(c.cliente)}</dd>` : ''}`}<dt>Peças</dt><dd class="tk-q">${fNum(v.quantidade)}</dd></dl></div>
       <div class="tk-qr"><div class="qr">${window.GUTQR ? window.GUTQR.svg(v.codigo) : ''}</div><code>${esc(v.codigo)}</code></div></div></article><!--tk-->`).join('');
-  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Etiquetas lote ${esc(c.numero)}</title>
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Etiqueta OP ${esc(c.op)} · lote ${esc(c.numero)}</title>
   <style>
    @page{size:A4;margin:8mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111}
    .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;background:#f3f5f7;border-bottom:1px solid #d9dee4;font-size:13px}
@@ -2053,8 +2121,9 @@ function corteImprimir(id) {
    dl{display:grid;grid-template-columns:auto 1fr;gap:.6mm 2.5mm;margin:0;font-size:10pt}dt{color:#555}dd{margin:0;font-weight:700;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.15}.tk-q{font-size:14pt}
    .tk-qr{display:flex;flex-direction:column;align-items:center;gap:1mm}.qr{width:34mm;height:34mm}.qr img,.qr svg{width:100%;height:100%;image-rendering:pixelated}
    code{font-size:8pt}
+   .tk-un .tk-lote{font-size:28pt}.tk-cli{font-size:12pt;font-weight:700;margin:-.5mm 0 1.5mm;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
    @media print{.bar{display:none}.grid{padding:0}}
-  </style></head><body><div class="bar"><span>Lote <b>${esc(c.numero)}</b> · ${n} etiqueta(s) · recorte na linha tracejada</span><button onclick="print()">Imprimir</button></div>
+  </style></head><body><div class="bar"><span>OP <b>${esc(c.op)}</b> · lote ${esc(c.numero)} · ${n} etiqueta(s) · recorte na linha tracejada</span><button onclick="print()">Imprimir</button></div>
   <main>${(() => { const arr = tickets.split('<!--tk-->').filter(Boolean), pg = []; for (let i = 0; i < arr.length; i += 8) pg.push('<section class="grid">' + arr.slice(i, i + 8).join('') + '</section>'); return pg.join(''); })()}</main>
   <script>window.addEventListener('load',function(){setTimeout(function(){print()},250)});<\/script></body></html>`);
   w.document.close();
@@ -2063,40 +2132,43 @@ function corteImprimir(id) {
 /* ---------- bipe no apontamento ---------- */
 function bipeBar() {
   if (!usaCorte() || entry.modo !== 'producao') return '';
-  if (!entry.bipeAtivo) return `<div class="bipe-box"><div class="bipe-row"><b>Apontamento manual</b><button type="button" class="btn" data-action="bipe-ativar">▦ Bipar volume</button></div><small class="muted-small">O vínculo com o corte é opcional. Preencha os campos normalmente ou ative o bipe.</small></div>`;
+  if (!entry.bipeAtivo) return `<div class="bipe-box"><div class="bipe-row"><b>Apontamento manual</b><button type="button" class="btn" data-action="bipe-ativar">▦ Bipar corte / OP</button></div><small class="muted-small">O vínculo com o corte é opcional. Preencha os campos normalmente ou bipe a etiqueta do corte.</small></div>`;
   const vols = entry.volumes || [], idx = volumeIndex();
   const chips = vols.map((x, i) => {
     const it = idx.get(String(x.id)); if (!it) return '';
-    const feito = entry.roteiro ? feitoVolRot(x.id, entry.roteiro) : 0, depois = feito + (Number(x.q) || 0);
-    const aviso = entry.roteiro && depois > it.v.quantidade ? `<small class="bipe-warn">${feito ? `já tinha ${fNum(feito)} nesta operação; ` : ''}passa ${fNum(depois - it.v.quantidade)} do volume</small>` :
-      entry.roteiro && feito > 0 ? `<small class="bipe-info">${fNum(feito)} já apontada(s) nesta operação</small>` : '';
-    return `<div class="bipe-chip${aviso.includes('bipe-warn') ? ' warn' : ''}"><div><b>${esc(subNum(it.c, it.v))} · V${it.v.numero}</b>${volItem(it.c, it.v) ? `<small class="bipe-grade">${esc(volDesc(it.c, it.v))}</small>` : ''}<small>${fNum(it.v.quantidade)} na etiqueta</small>${aviso}</div>
-      <label>Peças <input type="number" min="0" step="1" inputmode="numeric" data-bipeq="${i}" value="${esc(x.q)}"></label>
+    const feito = entry.roteiro ? feitoVolRot(x.id, entry.roteiro) : 0, depois = feito + (Number(vols.length > 1 ? x.q : entry.realizado) || 0);
+    const cabe = Math.max(0, it.v.quantidade - feito), un = corteUnico(it.c);
+    const aviso = entry.roteiro && depois > it.v.quantidade ? `<small class="bipe-warn">${cabe ? `só cabem mais ${fNum(cabe)} nesta operação — não será aceito acima disso` : 'esta operação já está completa no corte'}</small>` :
+      entry.roteiro ? `<small class="bipe-info">${fNum(feito)} de ${fNum(it.v.quantidade)} já lançadas nesta operação · faltam ${fNum(cabe)}</small>` : '<small class="bipe-info">Escolha a operação para ver o saldo.</small>';
+    const r = resumoCorte(it.c), pct = pctCorte(it.c, r);
+    return `<div class="bipe-chip${aviso.includes('bipe-warn') ? ' warn' : ''}"><div><b>OP ${esc(it.c.op)}${it.c.cliente ? ' · ' + esc(it.c.cliente) : ''}</b><small>Lote ${esc(un ? it.c.numero : subNum(it.c, it.v) + ' · V' + it.v.numero)} · ${fNum(it.v.quantidade)} cortadas${r.fin ? ` · ${pct}% finalizado` : ''}</small>${aviso}</div>
+      ${vols.length > 1 ? `<label>Peças <input type="number" min="0" step="1" inputmode="numeric" data-bipeq="${i}" value="${esc(x.q)}"></label>` : ''}
       <button type="button" class="bipe-x" data-action="bipe-remover" data-i="${i}" aria-label="Tirar volume V${it.v.numero}">×</button></div>`;
   }).join('');
-  return `<div class="bipe-box"><div class="bipe-row"><label for="bipeInput" class="bipe-label">▦ Bipar volume</label>
-    <input class="input bipe-input" id="bipeInput" placeholder="Bipe, cole ou digite o código (ex.: 01-11-26-V3)" autocomplete="off" enterkeyhint="go">
+  return `<div class="bipe-box"><div class="bipe-row"><label for="bipeInput" class="bipe-label">▦ Bipar corte</label>
+    <input class="input bipe-input" id="bipeInput" placeholder="Bipe a etiqueta ou digite a OP" autocomplete="off" enterkeyhint="go">
     <button type="button" class="btn" data-action="bipe-confirmar">Adicionar</button><button type="button" class="btn" data-action="bipe-camera">📷 Câmera</button><button type="button" class="btn" data-action="bipe-manual">Manual</button></div>
-    ${vols.length ? `<div class="bipe-list">${chips}</div><small class="muted-small">As peças dos volumes somam no campo “Peças realizadas”.</small>` : '<small class="muted-small">Bipando a etiqueta, o produto e a quantidade do volume já entram no apontamento. Você pode bipar mais de um volume no mesmo horário.</small>'}</div>`;
+    ${vols.length ? `<div class="bipe-list">${chips}</div>${vols.length > 1 ? '<small class="muted-small">As peças somam no campo “Peças realizadas”.</small>' : ''}` : '<small class="muted-small">Bipando a etiqueta ou digitando a OP, o produto e o saldo do corte já entram no apontamento. O sistema não aceita mais peças do que foi cortado.</small>'}</div>`;
 }
 function bipeSomar() {
-  const total = (entry.volumes || []).reduce((s, x) => s + (Number(x.q) || 0), 0);
-  entry.realizado = (entry.volumes || []).length ? String(total) : entry.realizado;
-  const inp = $('#entryRealizado'); if (inp && (entry.volumes || []).length) inp.value = entry.realizado;
+  if ((entry.volumes || []).length < 2) return; // um corte só: as peças são as do campo “Peças realizadas”
+  const total = entry.volumes.reduce((s, x) => s + (Number(x.q) || 0), 0);
+  entry.realizado = String(total);
+  const inp = $('#entryRealizado'); if (inp) inp.value = entry.realizado;
 }
 function bipeProcessar(codigo) {
   if (!String(codigo || '').trim()) return;
-  const it = acharVolume(codigo);
-  if (!it) { toast('Etiqueta não encontrada: ' + String(codigo).trim() + '. Confira se o lote é desta empresa.'); bipeFoco(); return; }
+  const it = acharVolume(codigo, entry.roteiro);
+  if (!it) { toast('Não achei corte com a OP ou etiqueta ' + String(codigo).trim() + '. Confira se o corte foi lançado nesta empresa.'); bipeFoco(); return; }
   entry.volumes = entry.volumes || [];
-  if (entry.volumes.some(x => String(x.id) === String(it.v.id))) { toast(`O volume ${it.c.numero} V${it.v.numero} já está neste apontamento.`); bipeFoco(); return; }
-  if (entry.volumes.length && entry.produto && entry.produto !== it.c.produto) { toast('Este volume é de outro produto. Registre um apontamento separado.'); bipeFoco(); return; }
+  if (entry.volumes.some(x => String(x.id) === String(it.v.id))) { toast(`A OP ${it.c.op} já está neste apontamento.`); bipeFoco(); return; }
+  if (entry.volumes.length && entry.produto && entry.produto !== it.c.produto) { toast('Este corte é de outro produto. Registre um apontamento separado.'); bipeFoco(); return; }
   if (entry.produto !== it.c.produto) { entry.produto = it.c.produto; entry.roteiro = ''; }
   const feito = entry.roteiro ? feitoVolRot(it.v.id, entry.roteiro) : 0;
-  entry.volumes.push({ id: String(it.v.id), q: Math.max(0, it.v.quantidade - feito) || it.v.quantidade });
+  entry.volumes.push({ id: String(it.v.id), q: entry.volumes.length ? Math.max(0, it.v.quantidade - feito) : '' });
   bipeSomar();
   render();
-  toast(`${subNum(it.c, it.v)} · V${it.v.numero}${volItem(it.c, it.v) ? ' (' + volDesc(it.c, it.v) + ')' : ''} — ${fNum(it.v.quantidade)} peças${entry.roteiro ? '' : '. Escolha a operação.'}`);
+  toast(`OP ${it.c.op}${it.c.cliente ? ' · ' + it.c.cliente : ''} — ${byId('produtos', it.c.produto)?.nome || ''}, ${fNum(it.v.quantidade)} peças cortadas${entry.roteiro ? '' : '. Escolha a operação.'}`);
   bipeFoco();
 }
 function bipeFoco() { const b = $('#bipeInput'); if (b && matchMedia('(pointer:fine)').matches) b.focus(); }
@@ -2155,7 +2227,7 @@ document.addEventListener('input', ev => {
   if (t.dataset?.bipeq != null) { const x = (entry.volumes || [])[+t.dataset.bipeq]; if (x) { x.q = t.value; bipeSomar(); if (typeof paintPreview === 'function') paintPreview(); } }
   if (t.dataset?.volq != null) { const vols = corteForm.vols.length ? corteForm.vols : dividirVolumes(corteForm.total, corteForm.porVol); vols[+t.dataset.volq] = t.value; corteForm.vols = vols; const h = document.querySelector('.vol-preview-head span'); if (h) { const s = vols.reduce((a, q) => a + (Number(q) || 0), 0); h.innerHTML = fNum(s) + ' peças' + (corteForm.total && s !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''); } }
   if (t.id === 'loteBusca') { corteBusca = t.value; const pos = t.selectionStart; render(); const n = $('#loteBusca'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } } }
-  if (t.closest?.('#corteForm') && ['cOp'].includes(t.id)) corteForm.op = t.value;
+  if (t.closest?.('#corteForm')) { const k = { cOp: 'op', cCli: 'cliente', cTotal: 'total', cObs: 'obs' }[t.id]; if (k) corteForm[k] = t.value; }
   if (t.dataset?.gfolhas != null) corteForm.cores[+t.dataset.gfolhas].folhas = t.value;
   if (t.dataset?.griscos != null) corteForm.tams[+t.dataset.griscos].riscos = t.value;
   if (t.dataset?.gfolhas != null || t.dataset?.griscos != null || t.id === 'cPor') { if (t.id === 'cPor') corteForm.porVol = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); }
@@ -2169,7 +2241,11 @@ document.addEventListener('change', ev => {
   if (t.dataset?.gtam != null) { corteForm.tams[+t.dataset.gtam].tam = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); return; }
   if (t.id === 'cPor' && usaGrade()) { corteForm.porVol = t.value; return; }
   if (t.id === 'cData') { corteForm.data = t.value; render(); }
-  if (t.id === 'cTotal' || t.id === 'cPor') { corteForm[t.id === 'cTotal' ? 'total' : 'porVol'] = t.value; corteForm.vols = []; corteForm.op = $('#cOp')?.value || corteForm.op; render(); }
+  if (t.id === 'cTotal') corteForm.total = t.value;
+  if (t.id === 'cOp') { // OP que já existe: puxa cliente e produto do corte anterior
+    corteForm.op = t.value; const ant = cortesLista().find(c => String(c.op).trim().toUpperCase() === t.value.trim().toUpperCase());
+    if (ant) { if (!String(corteForm.cliente || '').trim()) corteForm.cliente = ant.cliente || ''; if (!corteForm.produto) corteForm.produto = ant.produto; }
+    render(); setTimeout(() => $('#cCli')?.focus(), 0); }
 });
 document.addEventListener('submit', ev => {
   const f = ev.target; if (f?.id !== 'corteForm') return;
