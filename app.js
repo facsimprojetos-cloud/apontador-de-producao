@@ -590,7 +590,7 @@ const novoEntry=(d)=>({volumes:[],bipeAtivo:false,modo:'producao',data:d||todayL
  ausTipo:'falta',ausInicio:'',ausFim:'',motivo:'',colSetor:'',colInicio:'',colFim:'',consTipo:'proprio',consDe:'',consPecas:''});
 const modoProd=m=>m==='producao'||m==='conserto';
 let entry=novoEntry();
-function resetEntry(){entry=novoEntry(entry.data);lastPreview=null;}
+function resetEntry(){const bipe=!!entry.bipeAtivo;entry=novoEntry(entry.data);entry.bipeAtivo=bipe;lastPreview=null;}
 let lastPreview=null,previewSeq=0,previewTimer=null;
 const activeSlots=()=>(data.horarios||[]).filter(h=>h.ativo!==false).sort((a,b)=>toMin(a.inicio)-toMin(b.inicio));
 const activeEmployees=()=>data.funcionarios.filter(f=>f.ativo!==false);
