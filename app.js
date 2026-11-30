@@ -587,7 +587,7 @@ function historico(){
 
 /* --- Apontamento: produção, ausência e ausência coletiva --- */
 const novoEntry=(d)=>({volumes:[],bipeAtivo:false,modo:'producao',data:d||todayLocal(),funcionario:'',produto:'',roteiro:'',slot:'',inicio:'',fim:'',custom:false,realizado:'',
- ausTipo:'falta',ausInicio:'',ausFim:'',motivo:'',colSetor:'',colInicio:'',colFim:'',consTipo:'proprio',consDe:'',consPecas:''});
+ ausTipo:'falta',ausMotivoId:'',ausAbonar:false,ausOutro:false,ausInicio:'',ausFim:'',motivo:'',colSetor:'',colInicio:'',colFim:'',consTipo:'proprio',consDe:'',consPecas:''});
 const modoProd=m=>m==='producao'||m==='conserto';
 let entry=novoEntry();
 function resetEntry(){const bipe=!!entry.bipeAtivo;entry=novoEntry(entry.data);entry.bipeAtivo=bipe;lastPreview=null;}
@@ -643,7 +643,46 @@ function slotChips(){
  return slots.map(s=>{const done=slotDone(s),on=!entry.custom&&entry.slot===s.id;return `<button type="button" class="slot-chip${on?' active':''}${done?' done':''}" data-slot="${esc(s.id)}" aria-pressed="${on}" title="${done?'Já existe apontamento ou ausência neste horário':'Horário livre'}">${hourLabel(s.inicio,s.fim)}${done?' <span aria-hidden="true">✓</span>':''}</button>`}).join('')+
  `<button type="button" class="slot-chip slot-custom${entry.custom?' active':''}" data-slot="custom" aria-pressed="${entry.custom}">✎ Outro horário</button>`;
 }
-const AUS_LABEL={falta:'Falta',parcial:'Ausência',coletiva:'Ausência coletiva'};
+const AUS_LABEL={falta:'Falta',parcial:'Ausência',coletiva:'Ausência coletiva',desvio:'Desvio de função'};
+/* Motivos de ausência cadastrados (por tipo) e abono */
+const motivosDe=tipo=>(data.motivosAusencia||[]).filter(m=>m.ativo!==false&&(m.aplica==='todos'||m.aplica===tipo||(tipo==='coletiva'&&m.aplica==='parcial')));
+const AUS_EFEITO={
+ falta:a=>a?'Abonada: não conta no desconto de faltas da bonificação nem na eficiência da empresa.':'Conta no desconto de faltas da bonificação e como tempo parado na eficiência da empresa.',
+ parcial:a=>a?'Abonada: o tempo não pesa na eficiência da empresa.':'O tempo entra como parado na eficiência da empresa.',
+ desvio:a=>a?'Abonado: o tempo não pesa na eficiência da empresa.':'O tempo entra como não produtivo na eficiência da empresa e aparece separado nos relatórios.',
+ coletiva:a=>a?'Abonada para todos: não pesa na eficiência da empresa.':'Entra como parado na eficiência da empresa.'};
+let motivosAberto=false;
+document.addEventListener('toggle',e=>{if(e.target.id==='motivosCard')motivosAberto=e.target.open;},true);
+async function ausExtra(name,el){
+ try{let r,msg;
+  if(name==='aus-abonar'){r=await window.GUT_API.ausenciaExtra('abonar',{id:el.dataset.id||'',lote:el.dataset.lote||'',abonada:el.dataset.v==='1'});msg=el.dataset.v==='1'?'Abonada.':'Abono retirado.';}
+  else if(name==='falta-abonar'){r=await window.GUT_API.ausenciaExtra('falta_abonar',{id:el.dataset.id,abonada:el.dataset.v==='1'});msg=el.dataset.v==='1'?'Falta abonada: não desconta na bonificação.':'Abono retirado.';}
+  else if(name==='motivo-add'){const n=$('#mNome')?.value.trim();if(!n){toast('Digite o nome do motivo.');return;}r=await window.GUT_API.ausenciaExtra('motivo_salvar',{nome:n,aplica:$('#mAplica')?.value,abonar:!!$('#mAbonar')?.checked});msg='Motivo adicionado.';}
+  else if(name==='motivos-sugeridos'){r=await window.GUT_API.ausenciaExtra('motivos_sugeridos',{});msg=r?.afetados?`${r.afetados} motivo(s) sugerido(s) adicionados.`:'Os motivos sugeridos já estão cadastrados.';}
+  else if(name==='motivo-excluir'){const m=(data.motivosAusencia||[]).find(x=>x.id===el.dataset.id);if(!confirmar(`Excluir o motivo “${m?.nome||''}”?`))return;r=await window.GUT_API.ausenciaExtra('motivo_excluir',{id:el.dataset.id});msg=r?.acao==='inativado'?'O motivo já foi usado: foi desativado e some da lista.':'Motivo excluído.';}
+  if(name==='falta-abonar')await loadBonus(true);
+  await loadData();toast(msg);
+ }catch(e){toast('Não foi possível salvar: '+(e.message||String(e)));}
+}
+function motivoCampo(tipo){
+ const ms=motivosDe(tipo),outro=entry.ausOutro||!ms.length;
+ const ph=tipo==='falta'?'Ex.: atestado, falta sem aviso':tipo==='desvio'?'Ex.: setup de máquina, organizando o setor':tipo==='coletiva'?'Ex.: café, reunião, falta de energia':'Ex.: chegou atrasado, consulta médica';
+ return `<div class="field"><label for="ausMotivoSel">Motivo${ms.length?'':' (opcional)'}</label>${ms.length?`<select class="select" id="ausMotivoSel"><option value="">Selecione o motivo</option>${ms.map(m=>`<option value="${esc(m.id)}" ${m.id===entry.ausMotivoId?'selected':''}>${esc(m.nome)}${m.abonar?' · abona':''}</option>`).join('')}<option value="__outro" ${entry.ausOutro?'selected':''}>Outro (escrever)…</option></select>`:''}
+  ${outro?`<input class="input${ms.length?' aus-outro':''}" id="ausMotivo" value="${esc(entry.motivo)}" placeholder="${ph}">`:''}</div>`;
+}
+function abonoCampo(tipo){return `<label class="switch-row aus-abono"><input type="checkbox" id="ausAbonar" ${entry.ausAbonar?'checked':''}> <span><b>${tipo==='desvio'?'Abonar este desvio':tipo==='falta'?'Abonar esta falta':'Abonar esta ausência'}</b><small id="ausEfeito">${esc(AUS_EFEITO[tipo](entry.ausAbonar))}</small></span></label>`;}
+function motivosCard(){
+ const ms=(data.motivosAusencia||[]).filter(m=>m.ativo!==false);
+ const tipoTxt={falta:'Falta',parcial:'Ausência parcial',desvio:'Desvio de função',todos:'Todos'};
+ return `<details class="card cad-grade" id="motivosCard"${ms.length&&!motivosAberto?'':' open'}><summary><span><b>Motivos de ausência</b><small>${ms.length} motivo(s) cadastrado(s) · usados em Apontar → Ausência</small></span><span class="muted-small">abrir</span></summary>
+ <div class="cad-grade-body aus-motivos-body"><div>
+  ${['falta','parcial','desvio','todos'].map(t=>{const l=ms.filter(m=>m.aplica===t);return l.length?`<h4>${tipoTxt[t]}</h4><div class="tag-edit">${l.map(m=>`<span class="tag-chip">${esc(m.nome)}${m.abonar?'<small>abona</small>':''}${canEdit()?`<button type="button" data-action="motivo-excluir" data-id="${esc(m.id)}" aria-label="Excluir motivo ${esc(m.nome)}">×</button>`:''}</span>`).join('')}</div>`:''}).join('')||'<p class="muted-small">Nenhum motivo ainda. Use os sugeridos ou cadastre os da empresa.</p>'}
+ </div>${canEdit()?`<div><h4>Novo motivo</h4><div class="tag-add motivo-add"><input class="input" id="mNome" placeholder="Ex.: Chegou atrasado" autocomplete="off">
+  <select class="select" id="mAplica"><option value="parcial">Ausência parcial</option><option value="falta">Falta</option><option value="desvio">Desvio de função</option><option value="todos">Todos</option></select>
+  <label class="chk"><input type="checkbox" id="mAbonar"> abona</label><button type="button" class="btn" data-action="motivo-add">Adicionar</button></div>
+  <button type="button" class="text-btn" data-action="motivos-sugeridos">+ Adicionar motivos sugeridos</button><small class="muted-small"> (atraso, consulta, atestado, setup de máquina, sem serviço, organização do setor…)</small></div>`:''}
+ </div></details>`;
+}
 function dayList(){
  if(entry.modo==='coletiva'){
   const lotes={};(data.ausencias||[]).filter(a=>a.tipo==='coletiva'&&String(a.data)===entry.data).forEach(a=>{(lotes[a.lote]=lotes[a.lote]||{...a,n:0}).n++});
@@ -657,7 +696,7 @@ function dayList(){
  const itens=[...rows.map(l=>({k:'p',ini:l.inicio,l})),...aus.map(a=>({k:'a',ini:a.inicio,a}))].sort((x,y)=>toMin(x.ini)-toMin(y.ini));
  return `<div class="section-head"><div><h3 class="section-title">${esc(first(person?.nome)||'Funcionário')} · ${esc(fDate(entry.data))}</h3><p class="section-sub">${rows.length} apontamento(s) · ${fNum(t.realizado)} peças · ${pct(t.eff)}${minAus?' · ausente '+hhmm(minAus):''}</p></div></div>`+
  (itens.length?`<div class="day-list">${itens.map(it=>{
-  if(it.k==='a'){const a=it.a;return `<div class="day-row aus-row"><span class="day-hour">${esc(a.inicio)}–${esc(a.fim)}</span><span class="day-op">${esc(AUS_LABEL[a.tipo]||'Ausência')}${a.motivo&&a.motivo!==AUS_LABEL[a.tipo]?' · '+esc(a.motivo):''}<small>${hhmm(a.minutos)} sem produção${a.tipo==='falta'?' · entrou nas faltas da bonificação':''}</small></span><span></span>${a.tipo==='coletiva'?'<span class="pill grey">coletiva</span>':`<button type="button" class="text-btn danger-btn" data-edit data-action="aus-excluir" data-id="${esc(a.id)}">Excluir</button>`}</div>`}
+  if(it.k==='a'){const a=it.a;return `<div class="day-row aus-row"><span class="day-hour">${esc(a.inicio)}–${esc(a.fim)}</span><span class="day-op">${esc(AUS_LABEL[a.tipo]||'Ausência')}${a.motivo&&a.motivo!==AUS_LABEL[a.tipo]?' · '+esc(a.motivo):''}<small>${hhmm(a.minutos)} ${a.tipo==='desvio'?'fora da produção':'sem produção'}${a.abonada?' · abonada':a.tipo==='falta'?' · entrou nas faltas da bonificação':''}</small></span><span></span>${a.tipo==='coletiva'?'<span class="pill grey">coletiva</span>':`<button type="button" class="text-btn danger-btn" data-edit data-action="aus-excluir" data-id="${esc(a.id)}">Excluir</button>`}</div>`}
   const l=it.l,eff=l.metaSnapshot?l.realizado*100/l.metaSnapshot:null;return `<div class="day-row"><span class="day-hour">${esc(l.inicio)}–${esc(l.fim)}</span><span class="day-op">${esc(byId('processos',l.processo)?.nome||'—')}<small>${esc(byId('produtos',l.produto)?.nome||'')}</small>${qualBadge(l)}${loteBadge(l)}</span><span class="day-qty">${fNum(l.realizado)}<small>/ ${fNum(l.metaSnapshot)}</small></span>${effPill(eff)}${btnLanc(l.id)}</div>`}).join('')}</div>`
  :'<p class="muted-small day-empty">Nenhum apontamento deste funcionário nesta data.</p>');
 }
@@ -720,11 +759,13 @@ function apontar(){
   body=`<div class="entry-grid aus-grid">${dataField}${funcField}</div>
  <div class="field"><label>Tipo de ausência</label><div class="aus-tipos">
   <button type="button" class="aus-tipo${entry.ausTipo==='falta'?' active':''}" data-austipo="falta"><b>Falta</b><small>dia inteiro — usa o turno do dia</small></button>
-  <button type="button" class="aus-tipo${entry.ausTipo==='parcial'?' active':''}" data-austipo="parcial"><b>Ausência parcial</b><small>saiu cedo, chegou tarde, consulta…</small></button></div></div>
- ${entry.ausTipo==='falta'?jornadaTxt(entry.data):`<div class="custom-time"><label class="inline-date">Início <input class="input" type="time" id="ausInicio" value="${esc(entry.ausInicio)}" required></label><label class="inline-date">Fim <input class="input" type="time" id="ausFim" value="${esc(entry.ausFim)}" required></label><small class="muted-small" id="ausMin">${min?hhmm(min)+' de ausência (sem contar o intervalo)':'Informe o horário em que a pessoa não trabalhou.'}</small></div>`}
- <div class="entry-bottom aus-bottom"><div class="field"><label for="ausMotivo">Motivo (opcional)</label><input class="input" id="ausMotivo" value="${esc(entry.motivo)}" placeholder="${entry.ausTipo==='falta'?'Ex.: atestado, falta sem aviso':'Ex.: saiu mais cedo, consulta médica'}"></div>
- <button type="submit" class="btn btn-primary entry-submit">${entry.ausTipo==='falta'?'Registrar falta':'Registrar ausência'}</button></div>
- <p class="muted-small aus-nota">A ausência não altera a eficiência do funcionário; ela entra na eficiência da empresa.</p>`;
+  <button type="button" class="aus-tipo${entry.ausTipo==='parcial'?' active':''}" data-austipo="parcial"><b>Ausência parcial</b><small>saiu cedo, chegou tarde, consulta…</small></button>
+  <button type="button" class="aus-tipo${entry.ausTipo==='desvio'?' active':''}" data-austipo="desvio"><b>Desvio de função</b><small>setup, sem serviço, organizando o setor…</small></button></div></div>
+ ${entry.ausTipo==='falta'?jornadaTxt(entry.data):`<div class="custom-time"><label class="inline-date">Início <input class="input" type="time" id="ausInicio" value="${esc(entry.ausInicio)}" required></label><label class="inline-date">Fim <input class="input" type="time" id="ausFim" value="${esc(entry.ausFim)}" required></label><small class="muted-small" id="ausMin">${min?hhmm(min)+(entry.ausTipo==='desvio'?' fora da produção':' de ausência')+' (sem contar o intervalo)':entry.ausTipo==='desvio'?'Informe o horário em que a pessoa ficou fora da produção.':'Informe o horário em que a pessoa não trabalhou.'}</small></div>`}
+ <div class="entry-bottom aus-bottom">${motivoCampo(entry.ausTipo)}
+ <button type="submit" class="btn btn-primary entry-submit">${entry.ausTipo==='falta'?'Registrar falta':entry.ausTipo==='desvio'?'Registrar desvio':'Registrar ausência'}</button></div>
+ ${abonoCampo(entry.ausTipo)}
+ <p class="muted-small aus-nota">${entry.ausTipo==='desvio'?'O desvio não altera a eficiência do funcionário: o tempo sai da conta dele, como se trabalhasse menos horas. Se ele estiver fazendo uma operação do roteiro (ex.: setup cadastrado como operação), aponte em Produção.':'A ausência não altera a eficiência do funcionário.'}</p>`;
  }else{
   const alvo=activeEmployees().filter(f=>!entry.colSetor||f.setor===entry.colSetor).filter(f=>!dayAbsences(f.id,entry.data).some(a=>a.tipo==='falta')).length;
   const min=minutosAusencia(entry.colInicio,entry.colFim,entry.data);
@@ -732,8 +773,9 @@ function apontar(){
   <div class="field"><label for="colInicio">Início</label><input class="input" type="time" id="colInicio" value="${esc(entry.colInicio)}" required></div>
   <div class="field"><label for="colFim">Fim</label><input class="input" type="time" id="colFim" value="${esc(entry.colFim)}" required></div>
   <div class="field"><label for="colSetor">Para quem</label><select class="select" id="colSetor"><option value="">Todos os funcionários</option>${cadAtivos(data.setores).map(s=>`<option value="${esc(s.id)}" ${s.id===entry.colSetor?'selected':''}>Setor ${esc(s.nome)}</option>`).join('')}</select></div></div>
- <div class="entry-bottom aus-bottom"><div class="field"><label for="ausMotivo">Motivo</label><input class="input" id="ausMotivo" value="${esc(entry.motivo)}" placeholder="Ex.: café, reunião, falta de energia"></div>
+ <div class="entry-bottom aus-bottom">${motivoCampo('coletiva')}
  <button type="submit" class="btn btn-primary entry-submit" id="colSubmit">Lançar para ${alvo} funcionário(s)</button></div>
+ ${abonoCampo('coletiva')}
  <p class="muted-small aus-nota" id="colInfo">${min?hhmm(min)+' para cada um. ':''}Não altera a eficiência de ninguém; entra só na eficiência da empresa. Quem tem falta no dia fica de fora.</p>`;
  }
  return `<section class="card entry-card">${tabs}<form id="entryForm" class="entry-form" autocomplete="off">${body}</form></section>
@@ -822,24 +864,27 @@ async function submitEntry(ev){
    const keep={modo:'conserto',consTipo:entry.consTipo};resetEntry();Object.assign(entry,keep);
   }else if(entry.modo==='ausencia'){
    entry.motivo=String($('#ausMotivo')?.value||'').trim();
+   const extra={motivoId:entry.ausOutro?'':entry.ausMotivoId,abonada:!!entry.ausAbonar};
+   if(motivosDe(entry.ausTipo).length&&!extra.motivoId&&!entry.motivo)throw Error('Escolha o motivo (ou “Outro” e escreva).');
    if(!entry.funcionario)throw Error('Escolha o funcionário.');
    const nome=first(byId('funcionarios',entry.funcionario)?.nome);
    if(entry.ausTipo==='falta'){
     const j=jornadaDo(entry.data);if(!j||!j.ativo)throw Error('Este dia da semana não tem jornada ativa. Ajuste em Horários e jornada.');
     if(button){button.disabled=true;button.textContent='Gravando...'}
-    await window.GUT_API.ausencia('falta',{funcionario:entry.funcionario,data:entry.data,motivo:entry.motivo});
-    msg=`Falta registrada: ${nome} · ${fDate(entry.data)} (${hhmm(j.minutos)}). Também entrou nas faltas da bonificação.`;
+    await window.GUT_API.ausencia('falta',{funcionario:entry.funcionario,data:entry.data,motivo:entry.motivo,...extra});
+    msg=extra.abonada?`Falta abonada registrada: ${nome} · ${fDate(entry.data)}. Não conta no desconto da bonificação.`:`Falta registrada: ${nome} · ${fDate(entry.data)} (${hhmm(j.minutos)}). Também entrou nas faltas da bonificação.`;
    }else{
     if(!entry.ausInicio||!entry.ausFim||toMin(entry.ausFim)<=toMin(entry.ausInicio))throw Error('Informe início e fim da ausência (fim maior que início).');
     if(button){button.disabled=true;button.textContent='Gravando...'}
-    await window.GUT_API.ausencia('parcial',{funcionario:entry.funcionario,data:entry.data,inicio:entry.ausInicio,fim:entry.ausFim,motivo:entry.motivo});
-    msg=`Ausência registrada: ${nome} · ${hourLabel(entry.ausInicio,entry.ausFim)}.`;
+    await window.GUT_API.ausencia(entry.ausTipo==='desvio'?'desvio':'parcial',{funcionario:entry.funcionario,data:entry.data,inicio:entry.ausInicio,fim:entry.ausFim,motivo:entry.motivo,...extra});
+    msg=`${entry.ausTipo==='desvio'?'Desvio de função'+(extra.abonada?' abonado':'')+' registrado':'Ausência'+(extra.abonada?' abonada':'')+' registrada'}: ${nome} · ${hourLabel(entry.ausInicio,entry.ausFim)}.`;
    }
   }else{
    entry.motivo=String($('#ausMotivo')?.value||'').trim();
+   const extraC={motivoId:entry.ausOutro?'':entry.ausMotivoId,abonada:!!entry.ausAbonar};
    if(!entry.colInicio||!entry.colFim||toMin(entry.colFim)<=toMin(entry.colInicio))throw Error('Informe início e fim da ausência coletiva (fim maior que início).');
    if(button){button.disabled=true;button.textContent='Gravando...'}
-   const r=await window.GUT_API.ausencia('coletiva',{data:entry.data,inicio:entry.colInicio,fim:entry.colFim,motivo:entry.motivo,setor:entry.colSetor});
+   const r=await window.GUT_API.ausencia('coletiva',{data:entry.data,inicio:entry.colInicio,fim:entry.colFim,motivo:entry.motivo,setor:entry.colSetor,...extraC});
    msg=`Ausência coletiva lançada para ${fNum(r?.afetados||0)} funcionário(s): ${hourLabel(entry.colInicio,entry.colFim)}.`;
   }
   if(entry.modo!=='conserto')resetEntry();
@@ -865,12 +910,13 @@ function ausenciasLista(){
  const linhas=[...Object.values(lotes).map(a=>({...a,col:true})),...ind].sort((a,b)=>(String(b.data)+b.inicio).localeCompare(String(a.data)+a.inicio));
  const soma=t=>A.filter(a=>a.tipo===t).reduce((n,a)=>n+Number(a.minutos||0),0);
  return `<div class="card controls-panel"><label class="inline-date">Mês <input type="month" class="input" id="ausMes" value="${esc(ausMes)}"></label>
- <div class="stats-row"><span><b>${A.filter(a=>a.tipo==='falta').length}</b> falta(s) · ${hhmm(soma('falta'))}</span><span><b>${A.filter(a=>a.tipo==='parcial').length}</b> parcial(is) · ${hhmm(soma('parcial'))}</span><span><b>${Object.keys(lotes).length}</b> coletiva(s) · ${hhmm(soma('coletiva'))} somadas</span></div></div>
+ <div class="stats-row"><span><b>${A.filter(a=>a.tipo==='falta').length}</b> falta(s) · ${hhmm(soma('falta'))}</span><span><b>${A.filter(a=>a.tipo==='parcial').length}</b> parcial(is) · ${hhmm(soma('parcial'))}</span><span><b>${A.filter(a=>a.tipo==='desvio').length}</b> desvio(s) · ${hhmm(soma('desvio'))}</span><span><b>${Object.keys(lotes).length}</b> coletiva(s) · ${hhmm(soma('coletiva'))} somadas</span><span><b>${hhmm(A.filter(a=>a.abonada).reduce((n,a)=>n+Number(a.minutos||0),0))}</b> abonado</span></div></div>
+ ${motivosCard()}
  <section class="card"><div class="table-wrap"><table class="table table-cards"><thead><tr><th>Quem</th><th>Data</th><th>Tipo</th><th>Horário</th><th>Tempo</th><th>Motivo</th><th></th></tr></thead><tbody>
  ${linhas.length?linhas.map(a=>'<tr>'+td('Quem',a.col?'<b>'+a.n+' funcionário(s)</b>':esc(byId('funcionarios',a.funcionario)?.nome||'—'),'strong card-title')+td('Data',esc(fDate(a.data)),'num')+
-  td('Tipo','<span class="pill '+(a.tipo==='falta'?'red-pill':a.tipo==='coletiva'?'blue':'amber')+'">'+esc(AUS_LABEL[a.tipo])+'</span>','num')+td('Horário',esc(a.inicio)+'–'+esc(a.fim),'num')+
+  td('Tipo','<span class="pill '+(a.tipo==='falta'?'red-pill':a.tipo==='coletiva'?'blue':a.tipo==='desvio'?'violet':'amber')+'">'+esc(AUS_LABEL[a.tipo])+'</span>'+(a.abonada?' <span class="pill green">abonada</span>':''),'num')+td('Horário',esc(a.inicio)+'–'+esc(a.fim),'num')+
   td('Tempo',hhmm(a.minutos)+(a.col?' cada':''),'num')+td('Motivo',esc(a.motivo||'—'))+
-  td('Ação',`<button type="button" class="text-btn danger-btn" data-edit data-action="${a.col?'aus-excluir-lote':'aus-excluir'}" data-id="${esc(a.col?a.lote:a.id)}">Excluir</button>`,'num')+'</tr>').join('')
+  td('Ação',`<span class="lanc-actions"><button type="button" class="text-btn" data-edit data-action="aus-abonar" data-${a.col?'lote':'id'}="${esc(a.col?a.lote:a.id)}" data-v="${a.abonada?'0':'1'}">${a.abonada?'Tirar abono':'Abonar'}</button><button type="button" class="text-btn danger-btn" data-edit data-action="${a.col?'aus-excluir-lote':'aus-excluir'}" data-id="${esc(a.col?a.lote:a.id)}">Excluir</button></span>`,'num')+'</tr>').join('')
   :'<tr><td colspan="7" class="empty-row">Nenhuma ausência neste mês. Lance em Apontar → Ausência.</td></tr>'}
  </tbody></table></div></section>`;
 }
@@ -1138,22 +1184,22 @@ function bonusMesView(){
  <article class="card kpi"><div class="kpi-top"><span>Brindes (acima de 100%)</span><span class="kpi-icon">🎁</span></div><div class="kpi-value">${brindes}</div><div class="kpi-foot">${crono} alerta(s) de cronoanálise</div></article>
  <article class="card kpi kpi-empresa"><div class="kpi-top"><span>Eficiência da empresa</span><span class="kpi-icon">🏭</span></div><div class="kpi-value">${emp.eficienciaEmpresa!=null?pctTxt(+Number(emp.eficienciaEmpresa).toFixed(1)):'—'}</div><div class="kpi-foot">Considera ${hhmm(emp.minutosAusencia||0)} de ausências${emp.minutosAusenciaColetiva?' ('+hhmm(emp.minutosAusenciaColetiva)+' coletivas)':''}</div></article>
  <article class="card kpi"><div class="kpi-top"><span>Eficiência coletiva (${colBase==='final'?'peças prontas':'fábrica'})</span><span class="kpi-icon">👥</span></div><div class="kpi-value">${colFab!=null?pctTxt(+Number(colFab).toFixed(1)):'—'}</div><div class="kpi-foot">${colAtiva?'Meta coletiva ativa · base '+esc({final:'peças prontas',fabrica:'fábrica',setor:'setor',grupo:'grupo'}[colBase]):'Meta coletiva desativada'}</div></article>
- <article class="card kpi"><div class="kpi-top"><span>Faltas no mês</span><span class="kpi-icon">✕</span></div><div class="kpi-value">${(bonusData.faltas||[]).length}</div><div class="kpi-foot">${L.filter(l=>l.faltas).length} funcionário(s) com desconto</div></article>
+ <article class="card kpi"><div class="kpi-top"><span>Faltas no mês</span><span class="kpi-icon">✕</span></div><div class="kpi-value">${(bonusData.faltas||[]).filter(f=>!f.abonada).length}</div><div class="kpi-foot">${L.filter(l=>l.faltas).length} funcionário(s) com desconto</div></article>
  </div>
  <section class="card"><div class="section-head"><div><h3 class="section-title">Fechamento de ${esc(mesLabel(bonusMes))}</h3><p class="section-sub">Eficiência do mês = peças realizadas ÷ meta (tempo individual), só no tempo trabalhado — ausências não reduzem a eficiência do funcionário. Faixa pela eficiência arredondada para baixo.</p></div></div>
  <div class="table-wrap sticky-table"><table class="table table-cards"><thead><tr><th>Funcionário</th><th>Eficiência</th><th>Bônus</th><th>Salário base</th><th>Bônus individual</th>${colAtiva?'<th>Meta coletiva</th>':''}<th>Faltas</th><th>Ausências</th><th>Prêmio</th><th>Total a receber</th><th>Alertas</th></tr></thead><tbody>${L.length?L.map(tr).join(''):'<tr><td colspan="11" class="empty-row">Nenhum funcionário.</td></tr>'}</tbody></table></div></section>`;
 }
 function bonusFaltas(){
  const F=bonusData.faltas||[],ini=bonusMes+'-01',hoje=todayLocal(),def=hoje.slice(0,7)===bonusMes?hoje:ini;
- const porFunc={};F.forEach(f=>porFunc[f.funcionario]=(porFunc[f.funcionario]||0)+1);
+ const porFunc={};F.filter(f=>!f.abonada).forEach(f=>porFunc[f.funcionario]=(porFunc[f.funcionario]||0)+1);
  return `<section class="card"><form id="faltaForm" class="falta-form"><b>Registrar falta</b>
  <select class="select" name="funcionario" required>${activeEmployees().map(f=>`<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('')}</select>
  <label class="inline-date">Data <input class="input" type="date" name="data" value="${esc(def)}" required></label>
  <input class="input" name="observacao" placeholder="Observação (opcional)">
  <button class="btn btn-primary" type="submit">＋ Registrar</button></form></section>
- <section class="card"><div class="section-head"><div><h3 class="section-title">Faltas de ${esc(mesLabel(bonusMes))}</h3><p class="section-sub">${F.length} falta(s). O desconto segue a regra cadastrada em Regras.</p></div></div>
+ <section class="card"><div class="section-head"><div><h3 class="section-title">Faltas de ${esc(mesLabel(bonusMes))}</h3><p class="section-sub">${F.filter(f=>!f.abonada).length} falta(s)${F.some(f=>f.abonada)?` e ${F.filter(f=>f.abonada).length} abonada(s), que não descontam`:''}. O desconto segue a regra cadastrada em Regras.</p></div></div>
  <div class="table-wrap"><table class="table table-cards"><thead><tr><th>Funcionário</th><th>Data</th><th>No mês</th><th>Observação</th><th></th></tr></thead><tbody>
- ${F.length?F.map(f=>'<tr>'+td('Funcionário',esc(byId('funcionarios',f.funcionario)?.nome||'—'),'strong card-title')+td('Data',esc(fDate(f.data)),'num')+td('No mês',porFunc[f.funcionario]+' falta(s)','num')+td('Observação',esc(f.observacao||'—'))+td('Ação',`<button class="text-btn danger-btn" data-action="falta-excluir" data-id="${esc(f.id)}">Excluir</button>`,'num')+'</tr>').join(''):'<tr><td colspan="5" class="empty-row">Nenhuma falta registrada neste mês.</td></tr>'}
+ ${F.length?F.map(f=>'<tr>'+td('Funcionário',esc(byId('funcionarios',f.funcionario)?.nome||'—'),'strong card-title')+td('Data',esc(fDate(f.data)),'num')+td('No mês',f.abonada?'<span class="pill green">abonada</span>':(porFunc[f.funcionario]||0)+' falta(s)','num')+td('Observação',esc(f.observacao||'—'))+td('Ação',`<span class="lanc-actions"><button class="text-btn" data-action="falta-abonar" data-id="${esc(f.id)}" data-v="${f.abonada?'0':'1'}">${f.abonada?'Tirar abono':'Abonar'}</button><button class="text-btn danger-btn" data-action="falta-excluir" data-id="${esc(f.id)}">Excluir</button></span>`,'num')+'</tr>').join(''):'<tr><td colspan="5" class="empty-row">Nenhuma falta registrada neste mês.</td></tr>'}
  </tbody></table></div></section>`;
 }
 function bonusSalarios(){
@@ -1584,6 +1630,7 @@ function action(name,el){
   case 'toggle-inativos':verInativos=!verInativos;render();break;
   case 'novo-funcionario':newEmployee();break;
   case 'ordem-funcionarios':ordemModal();break;
+  case 'aus-abonar':case 'falta-abonar':case 'motivo-add':case 'motivos-sugeridos':case 'motivo-excluir':ausExtra(name,el);break;
   case 'lanc-editar':editarApontamento(id);break;
   case 'lanc-excluir':excluirApontamento(id);break;
  case 'editar-funcionario':newEmployee(id);break;
@@ -1625,7 +1672,7 @@ document.addEventListener('click',ev=>{
  const modoBtn=ev.target.closest('[data-modo]');
  if(modoBtn){const keep=entry.data;resetEntry();entry.data=keep;entry.modo=modoBtn.dataset.modo;render();return}
  const tipoBtn=ev.target.closest('[data-austipo]');
- if(tipoBtn){entry.ausTipo=tipoBtn.dataset.austipo;entry.motivo=String($('#ausMotivo')?.value||entry.motivo);render();return}
+ if(tipoBtn){if(entry.ausTipo!==tipoBtn.dataset.austipo){entry.ausMotivoId='';entry.ausOutro=false;entry.ausAbonar=false;}entry.ausTipo=tipoBtn.dataset.austipo;entry.motivo=String($('#ausMotivo')?.value||entry.motivo);render();return}
  const ordBtn=ev.target.closest('[data-ord]');
  if(ordBtn){ordClick(ordBtn);return}
  const ctBtn=ev.target.closest('[data-constipo]');
@@ -1657,6 +1704,8 @@ document.addEventListener('change',ev=>{const t=ev.target;
  if(t.id==='filterGrupo')filters.grupo=t.value,render();
  if(t.id==='entryData'){entry.data=t.value||todayLocal();if(!entry.custom)entry.slot='';if(modoProd(entry.modo))refreshEntry();else render();}
  if(t.id==='consDe'){entry.consDe=t.value;}
+ if(t.id==='ausMotivoSel'){entry.motivo=String($('#ausMotivo')?.value||'');if(t.value==='__outro'){entry.ausOutro=true;entry.ausMotivoId='';}else{entry.ausOutro=false;entry.ausMotivoId=t.value;const m=(data.motivosAusencia||[]).find(x=>x.id===t.value);entry.ausAbonar=!!m?.abonar;}render();setTimeout(()=>$('#ausMotivo')?.focus(),0);return;}
+ if(t.id==='ausAbonar'){entry.ausAbonar=t.checked;const e=$('#ausEfeito');if(e)e.textContent=AUS_EFEITO[entry.modo==='coletiva'?'coletiva':entry.ausTipo](entry.ausAbonar);return;}
  if(t.id==='leProd'){const r=$('#leRot'),atual=$('#modalForm [name=roteiroAtual]')?.value;if(r)r.innerHTML=lancRotOpts(t.value,'',atual);}
  if(t.id==='entryFuncionario'){entry.funcionario=t.value;if(!entry.custom)entry.slot='';entry.roteiro='';if(entry.consDe===t.value)entry.consDe='';if(entry.modo==='producao')refreshEntry({route:true});else{entry.consPecas=String($('#consPecas')?.value??entry.consPecas);render();}}
  if(t.id==='colSetor'){entry.colSetor=t.value;render();}

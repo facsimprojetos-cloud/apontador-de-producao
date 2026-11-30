@@ -1287,3 +1287,18 @@ body:not(.usa-corte) .corte-only{display:none}
 .grade-baixa td small{color:#7b8a99;font-weight:500}
 .bipe-chip .bipe-grade{color:#0f5f46;font-weight:700}
 @media (max-width:900px){.grade-cols,.cad-grade-body{grid-template-columns:1fr}}
+
+/* Ausências: motivos, abono, desvio de função */
+.pill.violet{background:#efe9fb;color:#5b3fa3;border-color:#ddd0f5}
+.aus-tipos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:640px){.aus-tipos{grid-template-columns:1fr}}
+.aus-outro{margin-top:6px}
+.aus-abono{display:flex;gap:10px;align-items:flex-start;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line,#e5e7eb);border-radius:10px;cursor:pointer}
+.aus-abono input{margin-top:3px;width:18px;height:18px;flex:none}
+.aus-abono span{display:flex;flex-direction:column;gap:2px}
+.aus-abono small{color:var(--muted,#6b7280);font-size:12.5px}
+.aus-motivos-body h4{margin:10px 0 6px;font-size:13px;color:var(--muted,#6b7280);font-weight:600}
+.aus-motivos-body .tag-chip small{margin-left:6px;font-size:11px;color:#15803d}
+.motivo-add{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.motivo-add .input{flex:1 1 180px}.motivo-add .select{flex:0 1 170px}
+.motivo-add .chk{display:flex;gap:5px;align-items:center;font-size:13px}

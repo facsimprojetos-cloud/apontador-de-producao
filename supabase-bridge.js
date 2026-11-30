@@ -31,6 +31,7 @@
     async bonusSave(type, payload) { return unwrap(await client.rpc('apontador_bonificacao_salvar',{p_tipo:type,p_dados:payload})); },
     async qualidade(type, payload) { return unwrap(await client.rpc('apontador_qualidade_salvar',{p_tipo:type,p_dados:payload})); },
     async ausencia(type, payload) { return unwrap(await client.rpc('apontador_ausencia_salvar',{p_tipo:type,p_dados:payload})); },
+    async ausenciaExtra(acao, dados) { return unwrap(await client.rpc('apontador_ausencia_extra',{p_acao:acao,p_dados:dados})); },
     /* sessão única por login: a primeira máquina fica, a segunda é recusada */
     async sessaoIniciar(info) { return unwrap(await client.rpc('apontador_sessao_iniciar',{p_info:info||null})); },
     async sessaoPing() { return unwrap(await client.rpc('apontador_sessao_ping',{})); },
