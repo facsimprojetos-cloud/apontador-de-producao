@@ -1256,3 +1256,34 @@ body:not(.usa-corte) .corte-only{display:none}
 #sidebar>*{flex-shrink:0}
 #sidebar .sidebar-spacer{flex:1 0 12px}
 .bipe-row{flex-wrap:wrap}.bipe-input{min-width:150px}
+/* ===== Corte com cor e grade ===== */
+.grade-box{margin-top:16px;padding:14px;border:1px solid #e3e9ef;border-radius:12px;background:#fafcfd;display:flex;flex-direction:column;gap:14px}
+.grade-cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grade-side{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.grade-side h4{margin:0 0 2px;font-size:12px;color:#4e6276}
+.grade-row{display:grid;grid-template-columns:minmax(0,1fr) 96px 28px;gap:8px;align-items:center;width:100%}
+.grade-row .input,.grade-row .select{height:38px}
+.grade-tab th,.grade-tab td{text-align:center;font-variant-numeric:tabular-nums;font-size:12px;padding:7px 10px}
+.grade-tab th small{display:block;font-weight:600;color:#7b8a99}
+.grade-tab td:first-child{text-align:left}.grade-tab td:first-child small{display:block;color:#7b8a99;font-size:11px}
+.grade-tot td{background:#f1f5f8;font-weight:700}
+.grade-resumo{margin:8px 0 0;font-size:12px;color:#4e6276}
+.grade-vazio{margin:0}
+.cad-grade{margin-bottom:20px}
+.cad-grade summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 22px;cursor:pointer;list-style:none}
+.cad-grade summary::-webkit-details-marker{display:none}
+.cad-grade summary span:first-child{display:flex;flex-direction:column;gap:2px}
+.cad-grade summary small{color:#7b8a99;font-size:11px}
+.cad-grade[open] summary .muted-small{visibility:hidden}
+.cad-grade-body{display:grid;grid-template-columns:1fr 1fr;gap:22px;padding:0 22px 20px}
+.cad-grade-body h4{margin:0 0 8px;font-size:12px;color:#4e6276}
+.tag-edit{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.tag-chip{display:inline-flex;align-items:center;gap:4px;padding:5px 6px 5px 10px;border:1px solid #d5dfe8;border-radius:20px;background:#fff;font-size:12px;font-weight:700}
+.tag-chip small{color:#7b8a99;font-weight:600}
+.tag-chip button{border:0;background:none;cursor:pointer;color:#94a3b8;font-size:14px;line-height:1;padding:0 3px}
+.tag-chip button:hover{color:#0f7a59}.tag-chip button[data-action$="excluir"]:hover{color:#b42318}
+.tag-add{display:flex;gap:8px;flex-wrap:wrap}.tag-add .input{flex:1;min-width:120px}
+.vm-desc{font-size:11px;font-weight:700;color:#0f5f46;background:#effaf4;border-radius:4px;padding:1px 5px}
+.grade-baixa td small{color:#7b8a99;font-weight:500}
+.bipe-chip .bipe-grade{color:#0f5f46;font-weight:700}
+@media (max-width:900px){.grade-cols,.cad-grade-body{grid-template-columns:1fr}}

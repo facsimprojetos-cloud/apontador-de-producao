@@ -1080,7 +1080,7 @@ function config(){return title('Configurações','Integração com Supabase, seg
  '<div class="separator"></div><p>Use o botão abaixo para sincronizar todos os cadastros e apontamentos.</p>'+
  '<button class="btn btn-primary" data-action="sincronizar">↻ Atualizar dados do Supabase</button></section>'+
  '<section class="card config-block"><h3>Corte e lotes</h3><p>Lance o corte com OP e peças, gere o lote do mês (ex.: <b>01-11-26</b>) dividido em volumes com etiqueta QR e bipe os volumes no apontamento para dar baixa por operação.</p>'+
- (data.perfil==='admin'?'<label class="switch-row"><input type="checkbox" data-action="cfg-corte-toggle" '+(data.usaCorte?'checked':'')+'> <span><b>Usar corte</b><small>'+(data.usaCorte?'Ligado: menu “Corte e lotes” e bipe no apontamento.':'Desligado.')+'</small></span></label>':'<p class="muted-small">'+(data.usaCorte?'Ligado nesta empresa.':'Desligado nesta empresa. Peça a um administrador para ligar.')+'</p>')+'</section>';
+ (data.perfil==='admin'?'<label class="switch-row"><input type="checkbox" data-action="cfg-corte-toggle" '+(data.usaCorte?'checked':'')+'> <span><b>Usar corte</b><small>'+(data.usaCorte?'Ligado: menu “Corte e lotes” e bipe no apontamento.':'Desligado.')+'</small></span></label>'+(data.usaCorte?'<label class="switch-row"><input type="checkbox" data-action="cfg-grade-toggle" '+(data.corteGrade?'checked':'')+'> <span><b>Corte com cor e grade</b><small>'+(data.corteGrade?'Ligado: cores × folhas e tamanhos × riscos, com sublotes por cor e tamanho.':'Desligado: o corte é só OP, produto, peças e volumes.')+'</small></span></label>':''):'<p class="muted-small">'+(data.usaCorte?'Ligado nesta empresa.':'Desligado nesta empresa. Peça a um administrador para ligar.')+'</p>')+'</section>';
 }
 
 /* ===================== BONIFICAÇÃO ===================== */
@@ -1778,6 +1778,68 @@ function dividirVolumes(total, por) {
   return out;
 }
 
+/* ---------- cor e grade (opcional por empresa) ---------- */
+const usaGrade = () => usaCorte() && !!data.corteGrade;
+const coresAtivas = () => (data.cores || []).filter(x => x.ativo !== false);
+const tamAtivos = () => (data.tamanhos || []).filter(x => x.ativo !== false).sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || String(a.nome).localeCompare(String(b.nome)));
+const corNome = id => (data.cores || []).find(x => String(x.id) === String(id))?.nome || '';
+const tamNome = id => (data.tamanhos || []).find(x => String(x.id) === String(id))?.nome || '';
+const volItem = (c, v) => (c.itens || []).find(i => String(i.id) === String(v.item)) || null;
+const volDesc = (c, v) => { const i = volItem(c, v); return i ? `${corNome(i.cor)} · ${tamNome(i.tamanho)}` : ''; };
+const subNum = (c, v) => { const i = volItem(c, v); return i ? `${c.numero}.${i.seq}` : c.numero; };
+function gradeInit() {
+  if (!corteForm.cores || !corteForm.cores.length) corteForm.cores = [{ cor: '', folhas: '' }];
+  if (!corteForm.tams || !corteForm.tams.length) corteForm.tams = tamAtivos().map(t => ({ tam: t.id, riscos: '' }));
+  if (!corteForm.tams.length) corteForm.tams = [{ tam: '', riscos: '' }];
+}
+function gradeItens() {
+  const out = [];
+  (corteForm.cores || []).forEach(c => {
+    const f = parseInt(c.folhas, 10); if (!c.cor || !(f > 0)) return;
+    (corteForm.tams || []).forEach(t => { const r = parseInt(t.riscos, 10); if (!t.tam || !(r > 0)) return; out.push({ cor: c.cor, tamanho: t.tam, folhas: f, riscos: r, quantidade: f * r }); });
+  });
+  return out;
+}
+function gradePreview() {
+  const itens = gradeItens(), por = parseInt(corteForm.porVol, 10);
+  const cores = (corteForm.cores || []).filter(c => c.cor && parseInt(c.folhas, 10) > 0), tams = (corteForm.tams || []).filter(t => t.tam && parseInt(t.riscos, 10) > 0);
+  if (!cores.length || !tams.length) return '<p class="muted-small grade-vazio">Escolha ao menos uma cor com folhas e um tamanho com riscos para ver a grade.</p>';
+  const total = itens.reduce((s, i) => s + i.quantidade, 0), nVol = itens.reduce((s, i) => s + dividirVolumes(i.quantidade, por).length, 0);
+  return `<div class="table-wrap"><table class="table grade-tab"><thead><tr><th>Cor \\ Tamanho</th>${tams.map(t => `<th>${esc(tamNome(t.tam))}<small>×${esc(t.riscos)}</small></th>`).join('')}<th>Total</th></tr></thead><tbody>
+    ${cores.map(c => { const f = parseInt(c.folhas, 10); return `<tr><td><b>${esc(corNome(c.cor))}</b><small>${fNum(f)} folhas</small></td>${tams.map(t => `<td>${fNum(f * parseInt(t.riscos, 10))}</td>`).join('')}<td><b>${fNum(tams.reduce((s, t) => s + f * parseInt(t.riscos, 10), 0))}</b></td></tr>`; }).join('')}
+    <tr class="grade-tot"><td>Total</td>${tams.map(t => `<td>${fNum(cores.reduce((s, c) => s + parseInt(c.folhas, 10) * parseInt(t.riscos, 10), 0))}</td>`).join('')}<td><b>${fNum(total)}</b></td></tr></tbody></table></div>
+    <p class="grade-resumo"><b>${itens.length}</b> sublote(s) cor/tamanho · <b>${fNum(total)}</b> peças · <b>${nVol}</b> volume(s)${por > 0 ? ` de até ${fNum(por)} peças` : ' (1 por sublote)'}</p>`;
+}
+function gradeBuilder() {
+  gradeInit();
+  const optCor = sel => `<option value="">Cor</option>${coresAtivas().map(c => `<option value="${esc(c.id)}" ${String(c.id) === String(sel) ? 'selected' : ''}>${esc(c.nome)}${c.codigo ? ' (' + esc(c.codigo) + ')' : ''}</option>`).join('')}`;
+  const optTam = sel => `<option value="">Tamanho</option>${tamAtivos().map(t => `<option value="${esc(t.id)}" ${String(t.id) === String(sel) ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}`;
+  const semCad = !coresAtivas().length || !tamAtivos().length;
+  return `<div class="grade-box">${semCad ? '<p class="notice">Cadastre as cores e os tamanhos em <b>Cores e tamanhos</b>, logo abaixo, para montar a grade.</p>' : ''}
+   <div class="grade-cols">
+    <div class="grade-side"><h4>Cores e folhas</h4>${corteForm.cores.map((c, i) => `<div class="grade-row"><select class="select" data-gcor="${i}" aria-label="Cor ${i + 1}">${optCor(c.cor)}</select><input class="input" type="number" min="1" step="1" inputmode="numeric" data-gfolhas="${i}" value="${esc(c.folhas)}" placeholder="Folhas" aria-label="Folhas da cor ${i + 1}"><button type="button" class="bipe-x" data-action="grade-rem" data-k="cores" data-i="${i}" aria-label="Tirar cor">×</button></div>`).join('')}
+     <button type="button" class="text-btn" data-action="grade-add" data-k="cores">+ Cor</button></div>
+    <div class="grade-side"><h4>Tamanhos e riscos</h4>${corteForm.tams.map((t, i) => `<div class="grade-row"><select class="select" data-gtam="${i}" aria-label="Tamanho ${i + 1}">${optTam(t.tam)}</select><input class="input" type="number" min="1" step="1" inputmode="numeric" data-griscos="${i}" value="${esc(t.riscos)}" placeholder="Riscos" aria-label="Riscos do tamanho ${i + 1}"><button type="button" class="bipe-x" data-action="grade-rem" data-k="tams" data-i="${i}" aria-label="Tirar tamanho">×</button></div>`).join('')}
+     <button type="button" class="text-btn" data-action="grade-add" data-k="tams">+ Tamanho</button><small class="muted-small">Tamanho sem riscos fica fora deste corte.</small></div>
+   </div>
+   <div class="grade-preview" id="gradePreview">${gradePreview()}</div></div>`;
+}
+function cadastroGrade() {
+  if (!usaGrade()) return '';
+  const cores = coresAtivas(), tams = tamAtivos();
+  return `<details class="card cad-grade"${!cores.length || !tams.length ? ' open' : ''}><summary><span><b>Cores e tamanhos</b><small>${cores.length} cor(es) · ${tams.length} tamanho(s)</small></span><span class="muted-small">abrir</span></summary>
+   <div class="cad-grade-body">
+    <div><h4>Cores</h4><div class="tag-edit">${cores.map(c => `<span class="tag-chip">${esc(c.nome)}${c.codigo ? `<small>${esc(c.codigo)}</small>` : ''}${canEdit() ? `<button type="button" data-action="cor-excluir" data-id="${esc(c.id)}" aria-label="Excluir cor ${esc(c.nome)}">×</button>` : ''}</span>`).join('') || '<span class="muted-small">Nenhuma cor.</span>'}</div>
+     ${canEdit() ? `<div class="tag-add"><input class="input" id="gNovaCor" placeholder="Nova cor (ex.: AZUL)" autocomplete="off"><input class="input" id="gNovoCod" placeholder="Código (opcional)" autocomplete="off"><button type="button" class="btn" data-action="cor-add">Adicionar</button></div>` : ''}</div>
+    <div><h4>Tamanhos <small class="muted-small">na ordem da grade</small></h4><div class="tag-edit">${tams.map((t, i) => `<span class="tag-chip">${canEdit() && i > 0 ? `<button type="button" data-action="tam-mover" data-id="${esc(t.id)}" data-dir="-1" aria-label="Mover ${esc(t.nome)} para a esquerda">‹</button>` : ''}${esc(t.nome)}${canEdit() && i < tams.length - 1 ? `<button type="button" data-action="tam-mover" data-id="${esc(t.id)}" data-dir="1" aria-label="Mover ${esc(t.nome)} para a direita">›</button>` : ''}${canEdit() ? `<button type="button" data-action="tam-excluir" data-id="${esc(t.id)}" aria-label="Excluir tamanho ${esc(t.nome)}">×</button>` : ''}</span>`).join('') || '<span class="muted-small">Nenhum tamanho.</span>'}</div>
+     ${canEdit() ? `<div class="tag-add"><input class="input" id="gNovoTam" placeholder="Novo tamanho (ex.: GG)" autocomplete="off"><button type="button" class="btn" data-action="tam-add">Adicionar</button></div>` : ''}</div>
+   </div></details>`;
+}
+async function gradeCadastro(acao, dados, msg) {
+  try { const r = await window.GUT_API.corte(acao, dados); await loadData(); toast(r?.acao === 'inativado' ? 'Já usado em cortes: foi desativado e some das listas.' : msg); }
+  catch (e) { toast('Não foi possível salvar: ' + (e.message || String(e))); }
+}
+
 /* ---------- página Corte ---------- */
 function cortePagina() {
   if (!usaCorte()) return title('Corte e lotes', 'Lance o corte, imprima as etiquetas e acompanhe a baixa.') +
@@ -1793,10 +1855,10 @@ function cortePagina() {
      <div class="field"><label for="cOp">OP</label><input class="input" id="cOp" name="op" value="${esc(corteForm.op)}" placeholder="Ex.: 4587" required autocomplete="off"></div>
      <div class="field"><label for="cProd">Produto</label><select class="select" id="cProd" name="produto" required><option value="">Selecione o produto</option>${prods.map(p => `<option value="${esc(p.id)}" ${p.id === corteForm.produto ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div>
      <div class="field"><label for="cData">Data do corte</label><input class="input" type="date" id="cData" name="data" value="${esc(corteForm.data)}" required></div>
-     <div class="field"><label for="cTotal">Peças cortadas</label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cTotal" name="total" value="${esc(corteForm.total)}" placeholder="0" required></div>
-     <div class="field"><label for="cPor">Peças por volume <span class="muted-small">(opcional)</span></label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cPor" name="porVol" value="${esc(corteForm.porVol)}" placeholder="Tudo em 1 volume"></div>
+     ${usaGrade() ? '' : `<div class="field"><label for="cTotal">Peças cortadas</label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cTotal" name="total" value="${esc(corteForm.total)}" placeholder="0" required></div>`}
+     <div class="field"><label for="cPor">Peças por volume <span class="muted-small">(opcional)</span></label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cPor" name="porVol" value="${esc(corteForm.porVol)}" placeholder="${usaGrade() ? '1 volume por cor/tamanho' : 'Tudo em 1 volume'}"></div>
     </div>
-    ${vols.length ? `<div class="vol-preview"><div class="vol-preview-head"><b>${vols.length} volume(s)</b><span>${fNum(soma)} peças${corteForm.total && soma !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''}</span><small class="muted-small">Ajuste a quantidade de algum volume se precisar.</small></div>
+    ${usaGrade() ? gradeBuilder() : vols.length ? `<div class="vol-preview"><div class="vol-preview-head"><b>${vols.length} volume(s)</b><span>${fNum(soma)} peças${corteForm.total && soma !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''}</span><small class="muted-small">Ajuste a quantidade de algum volume se precisar.</small></div>
       <div class="vol-chips">${vols.map((q, i) => `<label class="vol-chip"><span>V${i + 1}</span><input type="number" min="1" step="1" inputmode="numeric" data-volq="${i}" value="${esc(q)}" aria-label="Peças do volume ${i + 1}"></label>`).join('')}</div></div>` : ''}
     <div class="corte-actions"><button type="submit" class="btn btn-primary">Gerar lote e etiquetas</button></div>
    </form></section>`;
@@ -1812,13 +1874,13 @@ function cortePagina() {
    ${linhas.length ? linhas.map(({ c, r }) => {
       const pct = r.prontas == null ? 0 : Math.min(100, r.prontas * 100 / c.quantidade);
       return `<tr>${td('Lote', `<button type="button" class="lote-num" data-action="corte-ver" data-id="${esc(c.id)}">${esc(c.numero)}</button>`, 'strong card-title')}${td('OP', esc(c.op))}${td('Produto', esc(byId('produtos', c.produto)?.nome || '—'))}
-      ${td('Corte', `<b>${fNum(c.quantidade)}</b> pç<small class="cell-sub">${esc(fDate(c.data))} · ${(c.volumes || []).length} vol.</small>`)}
+      ${td('Corte', `<b>${fNum(c.quantidade)}</b> pç<small class="cell-sub">${esc(fDate(c.data))} · ${(c.volumes || []).length} vol.${(c.itens || []).length ? ` · ${new Set(c.itens.map(i => i.cor)).size} cor(es) · ${new Set(c.itens.map(i => i.tamanho)).size} tam.` : ''}</small>`)}
       ${td('Peças prontas', r.fin ? `<div class="lote-prog"><span class="bar"><i class="${r.status}" style="width:${pct}%"></i></span><small>${fNum(r.prontas)} de ${fNum(c.quantidade)}</small></div>` : '<small class="muted-small">Produto sem operação final</small>')}
       ${td('Situação', `<span class="lote-st ${r.status}">${esc(r.rotulo)}</span>`)}
       ${td('Ações', `<span class="lanc-actions"><button type="button" class="text-btn" data-action="corte-ver" data-id="${esc(c.id)}">Ver baixa</button><button type="button" class="text-btn" data-action="corte-imprimir" data-id="${esc(c.id)}">Etiquetas</button></span>`)}</tr>`;
     }).join('') : `<tr><td colspan="7" class="empty-row">${cortesLista().length ? 'Nenhum lote neste filtro.' : 'Nenhum corte lançado ainda.'}</td></tr>`}
    </tbody></table></div></section>`;
-  return title('Corte e lotes', 'Lance o corte, imprima as etiquetas dos volumes e acompanhe a baixa em cada operação.') + novo + lista;
+  return title('Corte e lotes', 'Lance o corte, imprima as etiquetas dos volumes e acompanhe a baixa em cada operação.') + novo + cadastroGrade() + lista;
 }
 
 /* ---------- detalhe do lote (baixa) ---------- */
@@ -1833,21 +1895,36 @@ function corteDetalhe(id) {
         <small class="baixa-msg ${st}">${o.excesso > 0 ? `${fNum(o.excesso)} peça(s) a mais que o cortado` : o.volExcedido ? 'Algum volume passou da quantidade da etiqueta' : o.falta > 0 ? (o.feito ? `faltam ${fNum(o.falta)}` : 'não iniciada') : 'completa'}</small></div>`;
     }).join('')}</div>` : '<p class="muted-small">O produto não tem operações no roteiro.</p>';
   const mat = `<div class="table-wrap"><table class="table vol-matriz"><thead><tr><th>Volume</th><th>Peças</th>${rota.map(o => `<th title="${esc(byId('processos', o.processo)?.nome || '')}">${esc(o.etapa || '')}${o.final ? '★' : ''}</th>`).join('')}</tr></thead><tbody>
-    ${(c.volumes || []).map(v => `<tr><td><b>V${v.numero}</b> <small class="muted-small">${esc(v.codigo)}</small></td><td>${fNum(v.quantidade)}</td>${rota.map(o => { const f = feitoVolRot(v.id, o.id); const st = f > v.quantidade ? 'excesso' : f >= v.quantidade ? 'ok' : f > 0 ? 'andamento' : 'novo'; return `<td class="vm ${st}">${f ? fNum(f) : '·'}</td>`; }).join('')}</tr>`).join('')}
+    ${(c.volumes || []).map(v => `<tr><td><b>V${v.numero}</b>${volItem(c, v) ? ` <span class="vm-desc">${esc(volDesc(c, v))}</span>` : ''} <small class="muted-small">${esc(v.codigo)}</small></td><td>${fNum(v.quantidade)}</td>${rota.map(o => { const f = feitoVolRot(v.id, o.id); const st = f > v.quantidade ? 'excesso' : f >= v.quantidade ? 'ok' : f > 0 ? 'andamento' : 'novo'; return `<td class="vm ${st}">${f ? fNum(f) : '·'}</td>`; }).join('')}</tr>`).join('')}
     </tbody></table></div><p class="muted-small vm-leg"><span class="vm ok">completo</span> <span class="vm andamento">parcial</span> <span class="vm excesso">passou</span> · ★ operação final · as colunas são as etapas do roteiro</p>`;
   const body = `<div class="lote-head"><div><span class="muted-small">Lote</span><b class="lote-big">${esc(c.numero)}</b></div><div><span class="muted-small">OP</span><b>${esc(c.op)}</b></div><div><span class="muted-small">Produto</span><b>${esc(byId('produtos', c.produto)?.nome || '—')}</b></div><div><span class="muted-small">Cortado</span><b>${fNum(c.quantidade)} pç · ${(c.volumes || []).length} vol.</b></div><div><span class="muted-small">Situação</span><span class="lote-st ${r.status}">${esc(r.rotulo)}</span></div></div>
     ${c.observacao ? `<p class="muted-small">${esc(c.observacao)}</p>` : ''}
-    <h4 class="baixa-tit">Baixa por operação</h4>${opsHtml}<h4 class="baixa-tit">Por volume</h4>${mat}
+    <h4 class="baixa-tit">Baixa por operação</h4>${opsHtml}${gradeBaixa(c)}<h4 class="baixa-tit">Por volume</h4>${mat}
     <div class="lote-foot"><button type="button" class="btn" data-action="corte-imprimir" data-id="${esc(c.id)}">🖨 Imprimir etiquetas</button>${canEdit() ? `<button type="button" class="btn" data-action="corte-editar" data-id="${esc(c.id)}">Editar OP / volumes</button><button type="button" class="btn danger-outline" data-action="corte-excluir" data-id="${esc(c.id)}">Excluir lote</button>` : ''}</div>`;
   showModal('Lote ' + c.numero, `Cortado em ${fDate(c.data)}`, body, 'Fechar', 'corte_ver', 'modal-wide');
   const sb = document.querySelector('#modalForm [type=submit]'); if (sb) sb.dataset.fechar = '1';
+}
+function gradeBaixa(c) {
+  if (!(c.itens || []).length) return '';
+  const fin = rotFinal(c), cores = [...new Set(c.itens.map(i => i.cor))], tams = [...new Set(c.itens.map(i => i.tamanho))];
+  const ordT = id => (data.tamanhos || []).find(t => String(t.id) === String(id))?.ordem || 0;
+  tams.sort((a, b) => ordT(a) - ordT(b));
+  const cel = (cor, tam) => {
+    const it = c.itens.find(i => i.cor === cor && i.tamanho === tam); if (!it) return '<td class="vm">—</td>';
+    const vols = (c.volumes || []).filter(v => String(v.item) === String(it.id));
+    const pr = fin ? vols.reduce((s, v) => s + feitoVolRot(v.id, fin.id), 0) : 0;
+    const st = pr > it.quantidade ? 'excesso' : pr >= it.quantidade ? 'ok' : pr > 0 ? 'andamento' : 'novo';
+    return `<td class="vm ${st}" title="Sublote ${esc(c.numero)}.${it.seq}">${fNum(pr)}<small>/${fNum(it.quantidade)}</small></td>`;
+  };
+  return `<h4 class="baixa-tit">Prontas por cor e tamanho ${fin ? '<small class="muted-small">(operação final)</small>' : ''}</h4><div class="table-wrap"><table class="table vol-matriz grade-baixa"><thead><tr><th>Cor</th>${tams.map(t => `<th>${esc(tamNome(t))}</th>`).join('')}</tr></thead><tbody>
+    ${cores.map(cor => `<tr><td><b>${esc(corNome(cor))}</b></td>${tams.map(t => cel(cor, t)).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function corteEditar(id) {
   const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
   const body = `<div class="form-grid"><input type="hidden" name="id" value="${esc(c.id)}">
     <div class="field"><label for="ceOp">OP</label><input class="input" id="ceOp" name="op" value="${esc(c.op)}" required></div>
     <div class="field full"><label for="ceObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="ceObs" name="observacao" value="${esc(c.observacao || '')}"></div>
-    <div class="field full"><label>Peças por volume</label><div class="vol-chips">${(c.volumes || []).map(v => `<label class="vol-chip"><span>V${v.numero}</span><input type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(v.id)}" value="${esc(v.quantidade)}"></label>`).join('')}</div>
+    <div class="field full"><label>Peças por volume</label><div class="vol-chips">${(c.volumes || []).map(v => `<label class="vol-chip" title="${esc(volDesc(c, v))}"><span>V${v.numero}${volItem(c, v) ? ' · ' + esc(tamNome(volItem(c, v).tamanho)) : ''}</span><input type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(v.id)}" value="${esc(v.quantidade)}"></label>`).join('')}</div>
     <small class="muted-small">Se mudar as quantidades, reimprima as etiquetas.</small></div></div>`;
   showModal('Editar lote ' + c.numero, esc(byId('produtos', c.produto)?.nome || ''), body, 'Salvar alterações', 'corte_editar');
 }
@@ -1859,7 +1936,23 @@ async function corteExcluir(id) {
 }
 async function corteSubmit(form, type, button) {
   try {
-    if (type === 'corte_novo') {
+    if (type === 'corte_novo' && usaGrade()) {
+      const op = String(form.op.value || '').trim(), prod = form.produto.value, por = parseInt(form.porVol.value, 10);
+      if (!op) throw Error('Informe a OP.');
+      if (!prod) throw Error('Escolha o produto.');
+      const cs = (corteForm.cores || []).filter(c => c.cor), ts = (corteForm.tams || []).filter(t => t.tam);
+      if (new Set(cs.map(c => c.cor)).size !== cs.length) throw Error('Há uma cor repetida na grade.');
+      if (new Set(ts.map(t => t.tam)).size !== ts.length) throw Error('Há um tamanho repetido na grade.');
+      const itens = gradeItens();
+      if (!itens.length) throw Error('Monte a grade: ao menos uma cor com folhas e um tamanho com riscos.');
+      const total = itens.reduce((s, i) => s + i.quantidade, 0);
+      if (button) { button.disabled = true; button.textContent = 'Gerando...'; }
+      const r = await window.GUT_API.corte('criar', { op, produto: prod, data: form.data.value, itens: itens.map(i => ({ ...i, volumes: por > 0 ? dividirVolumes(i.quantidade, por) : [] })) });
+      corteForm = { op: '', produto: prod, data: form.data.value, total: '', porVol: form.porVol.value, vols: [], cores: [], tams: [] };
+      await loadData();
+      toast(`Lote ${r?.numero} gerado: ${r?.sublotes} sublote(s), ${r?.volumes} volume(s), ${fNum(r?.quantidade ?? total)} peças.`);
+      if (r?.id && confirmar(`Lote ${r.numero} gerado. Imprimir as ${r.volumes} etiqueta(s) agora?`)) corteImprimir(r.id);
+    } else if (type === 'corte_novo') {
       const op = String(form.op.value || '').trim(), prod = form.produto.value, total = parseInt(form.total.value, 10);
       if (!op) throw Error('Informe a OP.');
       if (!prod) throw Error('Escolha o produto.');
@@ -1891,9 +1984,9 @@ function corteImprimir(id) {
   const w = window.open('', '_blank');
   if (!w) { toast('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
   const prod = byId('produtos', c.produto)?.nome || '', emp = data.empresa?.nome || '', n = (c.volumes || []).length;
-  const tickets = (c.volumes || []).map(v => `<article class="tk"><header><span>${esc(emp)}</span><span>${esc(fDate(c.data))}</span></header>
-    <div class="tk-body"><div class="tk-info"><small>LOTE</small><b class="tk-lote">${esc(c.numero)}</b><div class="tk-vol">VOLUME <b>${v.numero}</b> / ${n}</div>
-      <dl><dt>Produto</dt><dd>${esc(prod)}</dd><dt>OP</dt><dd>${esc(c.op)}</dd><dt>Peças</dt><dd class="tk-q">${fNum(v.quantidade)}</dd></dl></div>
+  const tickets = (c.volumes || []).map(v => `<article class="tk${volItem(c, v) ? ' tk-grade' : ''}"><header><span>${esc(emp)}</span><span>${esc(fDate(c.data))}</span></header>
+    <div class="tk-body"><div class="tk-info"><small>LOTE</small><b class="tk-lote">${esc(c.numero)}</b>${volItem(c, v) ? `<div class="tk-sub">SUBLOTE ${esc(subNum(c, v))}</div>` : ''}<div class="tk-vol">VOLUME <b>${v.numero}</b> / ${n}</div>
+      <dl><dt>Produto</dt><dd>${esc(prod)}</dd>${volItem(c, v) ? `<dt>Cor/Tam.</dt><dd class="tk-ct">${esc(corNome(volItem(c, v).cor))} · <b>${esc(tamNome(volItem(c, v).tamanho))}</b></dd>` : ''}<dt>OP</dt><dd>${esc(c.op)}</dd><dt>Peças</dt><dd class="tk-q">${fNum(v.quantidade)}</dd></dl></div>
       <div class="tk-qr"><div class="qr">${window.GUTQR ? window.GUTQR.svg(v.codigo) : ''}</div><code>${esc(v.codigo)}</code></div></div></article><!--tk-->`).join('');
   w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Etiquetas lote ${esc(c.numero)}</title>
   <style>
@@ -1905,6 +1998,8 @@ function corteImprimir(id) {
    .tk header{display:flex;justify-content:space-between;font-size:9pt;color:#555;border-bottom:1px solid #ccc;padding-bottom:1.5mm;margin-bottom:2mm}
    .tk-body{display:flex;gap:4mm;flex:1;align-items:center}.tk-info{flex:1;min-width:0}
    .tk-info small{font-size:8pt;letter-spacing:1px;color:#555}.tk-lote{display:block;font-size:24pt;line-height:1;margin:.5mm 0 1.5mm;letter-spacing:.5px}
+   .tk-sub{font-size:8.5pt;font-weight:700;margin:-.5mm 0 1mm;letter-spacing:.3px}.tk-ct b{font-size:12pt}
+   .tk-grade .tk-lote{font-size:20pt}.tk-grade .tk-vol{margin-bottom:1.2mm}.tk-grade dl{font-size:9pt;gap:.3mm 2mm}.tk-grade dd{-webkit-line-clamp:1}.tk-grade .tk-q{font-size:12pt}
    .tk-vol{display:inline-block;background:#111;color:#fff;padding:1mm 2.5mm;border-radius:2mm;font-size:10pt;margin-bottom:2mm}.tk-vol b{font-size:13pt}
    dl{display:grid;grid-template-columns:auto 1fr;gap:.6mm 2.5mm;margin:0;font-size:10pt}dt{color:#555}dd{margin:0;font-weight:700;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.15}.tk-q{font-size:14pt}
    .tk-qr{display:flex;flex-direction:column;align-items:center;gap:1mm}.qr{width:34mm;height:34mm}.qr img,.qr svg{width:100%;height:100%;image-rendering:pixelated}
@@ -1926,7 +2021,7 @@ function bipeBar() {
     const feito = entry.roteiro ? feitoVolRot(x.id, entry.roteiro) : 0, depois = feito + (Number(x.q) || 0);
     const aviso = entry.roteiro && depois > it.v.quantidade ? `<small class="bipe-warn">${feito ? `já tinha ${fNum(feito)} nesta operação; ` : ''}passa ${fNum(depois - it.v.quantidade)} do volume</small>` :
       entry.roteiro && feito > 0 ? `<small class="bipe-info">${fNum(feito)} já apontada(s) nesta operação</small>` : '';
-    return `<div class="bipe-chip${aviso.includes('bipe-warn') ? ' warn' : ''}"><div><b>${esc(it.c.numero)} · V${it.v.numero}</b><small>${fNum(it.v.quantidade)} na etiqueta</small>${aviso}</div>
+    return `<div class="bipe-chip${aviso.includes('bipe-warn') ? ' warn' : ''}"><div><b>${esc(subNum(it.c, it.v))} · V${it.v.numero}</b>${volItem(it.c, it.v) ? `<small class="bipe-grade">${esc(volDesc(it.c, it.v))}</small>` : ''}<small>${fNum(it.v.quantidade)} na etiqueta</small>${aviso}</div>
       <label>Peças <input type="number" min="0" step="1" inputmode="numeric" data-bipeq="${i}" value="${esc(x.q)}"></label>
       <button type="button" class="bipe-x" data-action="bipe-remover" data-i="${i}" aria-label="Tirar volume V${it.v.numero}">×</button></div>`;
   }).join('');
@@ -1952,7 +2047,7 @@ function bipeProcessar(codigo) {
   entry.volumes.push({ id: String(it.v.id), q: Math.max(0, it.v.quantidade - feito) || it.v.quantidade });
   bipeSomar();
   render();
-  toast(`${it.c.numero} · V${it.v.numero} — ${fNum(it.v.quantidade)} peças${entry.roteiro ? '' : '. Escolha a operação.'}`);
+  toast(`${subNum(it.c, it.v)} · V${it.v.numero}${volItem(it.c, it.v) ? ' (' + volDesc(it.c, it.v) + ')' : ''} — ${fNum(it.v.quantidade)} peças${entry.roteiro ? '' : '. Escolha a operação.'}`);
   bipeFoco();
 }
 function bipeFoco() { const b = $('#bipeInput'); if (b && matchMedia('(pointer:fine)').matches) b.focus(); }
@@ -1992,7 +2087,7 @@ function camParar() { cancelAnimationFrame(camLoop); if (camStream) { camStream.
 function loteBadge(l) {
   const ms = bx().porLanc.get(String(l.id)); if (!ms || !ms.length) return '';
   const idx = volumeIndex();
-  const txt = ms.map(m => { const it = idx.get(String(m.v)); return it ? `${it.c.numero} V${it.v.numero}` : ''; }).filter(Boolean);
+  const txt = ms.map(m => { const it = idx.get(String(m.v)); return it ? `${subNum(it.c, it.v)} V${it.v.numero}` : ''; }).filter(Boolean);
   return txt.length ? `<span class="l-badge" title="Volumes bipados">▦ ${esc(txt.length > 2 ? txt.slice(0, 2).join(', ') + ` +${txt.length - 2}` : txt.join(', '))}</span>` : '';
 }
 
@@ -2012,12 +2107,18 @@ document.addEventListener('input', ev => {
   if (t.dataset?.volq != null) { const vols = corteForm.vols.length ? corteForm.vols : dividirVolumes(corteForm.total, corteForm.porVol); vols[+t.dataset.volq] = t.value; corteForm.vols = vols; const h = document.querySelector('.vol-preview-head span'); if (h) { const s = vols.reduce((a, q) => a + (Number(q) || 0), 0); h.innerHTML = fNum(s) + ' peças' + (corteForm.total && s !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''); } }
   if (t.id === 'loteBusca') { corteBusca = t.value; const pos = t.selectionStart; render(); const n = $('#loteBusca'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } } }
   if (t.closest?.('#corteForm') && ['cOp'].includes(t.id)) corteForm.op = t.value;
+  if (t.dataset?.gfolhas != null) corteForm.cores[+t.dataset.gfolhas].folhas = t.value;
+  if (t.dataset?.griscos != null) corteForm.tams[+t.dataset.griscos].riscos = t.value;
+  if (t.dataset?.gfolhas != null || t.dataset?.griscos != null || t.id === 'cPor') { if (t.id === 'cPor') corteForm.porVol = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); }
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.dataset?.bipeq != null) { const box = document.querySelector('.bipe-box'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = bipeBar(); try { box.replaceWith(tmp.firstElementChild); } catch (_) { } } return; }
   if (!t.closest?.('#corteForm')) return;
   if (t.id === 'cProd') corteForm.produto = t.value;
+  if (t.dataset?.gcor != null) { corteForm.cores[+t.dataset.gcor].cor = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); return; }
+  if (t.dataset?.gtam != null) { corteForm.tams[+t.dataset.gtam].tam = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); return; }
+  if (t.id === 'cPor' && usaGrade()) { corteForm.porVol = t.value; return; }
   if (t.id === 'cData') { corteForm.data = t.value; render(); }
   if (t.id === 'cTotal' || t.id === 'cPor') { corteForm[t.id === 'cTotal' ? 'total' : 'porVol'] = t.value; corteForm.vols = []; corteForm.op = $('#cOp')?.value || corteForm.op; render(); }
 });
@@ -2038,6 +2139,22 @@ function corteAcao(name, el) {
     case 'bipe-confirmar': { const b=$('#bipeInput'); if(b && b.value.trim()){const v=b.value;b.value='';bipeProcessar(v);} return true; }
     case 'bipe-camera': bipeCamera(); return true;
     case 'bipe-remover': (entry.volumes || []).splice(+el.dataset.i, 1); bipeSomar(); if (!(entry.volumes || []).length) entry.realizado = ''; render(); return true;
+    case 'grade-add': corteForm.op = $('#cOp')?.value ?? corteForm.op; corteForm[el.dataset.k].push(el.dataset.k === 'cores' ? { cor: '', folhas: '' } : { tam: '', riscos: '' }); render(); return true;
+    case 'grade-rem': corteForm.op = $('#cOp')?.value ?? corteForm.op; corteForm[el.dataset.k].splice(+el.dataset.i, 1); render(); return true;
+    case 'cor-add': { const n = $('#gNovaCor')?.value.trim(); if (!n) { toast('Digite o nome da cor.'); return true; } gradeCadastro('cor_salvar', { nome: n.toUpperCase(), codigo: $('#gNovoCod')?.value.trim() }, 'Cor adicionada.'); return true; }
+    case 'tam-add': { const n = $('#gNovoTam')?.value.trim(); if (!n) { toast('Digite o tamanho.'); return true; } corteForm.tams = []; gradeCadastro('tam_salvar', { nome: n.toUpperCase() }, 'Tamanho adicionado.'); return true; }
+    case 'cor-excluir': { const c = (data.cores || []).find(x => String(x.id) === el.dataset.id); if (c && confirmar(`Excluir a cor ${c.nome}?`)) gradeCadastro('cor_excluir', { id: el.dataset.id }, 'Cor excluída.'); return true; }
+    case 'tam-excluir': { const t = (data.tamanhos || []).find(x => String(x.id) === el.dataset.id); if (t && confirmar(`Excluir o tamanho ${t.nome}?`)) { corteForm.tams = []; gradeCadastro('tam_excluir', { id: el.dataset.id }, 'Tamanho excluído.'); } return true; }
+    case 'tam-mover': {
+      const lst = tamAtivos(), i = lst.findIndex(t => String(t.id) === el.dataset.id), j = i + Number(el.dataset.dir);
+      if (i < 0 || j < 0 || j >= lst.length) return true;
+      const a = lst[i], b = lst[j];
+      (async () => { try { await window.GUT_API.corte('tam_salvar', { id: a.id, nome: a.nome, ordem: j + 1 }); await window.GUT_API.corte('tam_salvar', { id: b.id, nome: b.nome, ordem: i + 1 });
+        for (let k = 0; k < lst.length; k++) if (k !== i && k !== j && lst[k].ordem !== k + 1) await window.GUT_API.corte('tam_salvar', { id: lst[k].id, nome: lst[k].nome, ordem: k + 1 });
+        corteForm.tams = []; await loadData(); } catch (e) { toast('Não foi possível mover: ' + (e.message || String(e))); } })();
+      return true;
+    }
+    case 'cfg-grade-toggle': (async () => { try { await window.GUT_API.corte('config', { corteGrade: el.checked }); corteForm.cores = []; corteForm.tams = []; await loadData(); toast(el.checked ? 'Corte com cor e grade liberado.' : 'Corte com cor e grade desligado. O corte volta a ser simples.'); } catch (e) { toast('Não foi possível alterar: ' + (e.message || String(e))); } })(); return true;
     case 'cfg-corte-toggle': el.dataset.on = el.checked ? '1' : '0';
     case 'cfg-corte': (async () => { try { await window.GUT_API.corte('config', { usaCorte: el.dataset.on === '1' }); await loadData(); toast(el.dataset.on === '1' ? 'Corte ligado. O menu “Corte e lotes” e o bipe no apontamento já estão disponíveis.' : 'Corte desligado.'); } catch (e) { toast('Não foi possível alterar: ' + (e.message || String(e))); } })(); return true;
   }
