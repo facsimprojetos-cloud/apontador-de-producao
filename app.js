@@ -1,16 +1,17 @@
 /* FACSIM Apontador — interface conectada ao Supabase Auth e funções RPC protegidas por RLS. */
 (() => {
 'use strict';
-const NAMES = {corte:'Corte e lotes',tv:'Painel para TV',bonificacao:'Bonificação',lancamentos:'Apontamentos',funcionarios:'Funcionários',estrutura:'Estrutura da fábrica',produtos:'Produtos e operações',niveis:'Níveis e tempos',config:'Configurações',acessos:'Gestão de acessos',importar:'Importar planilha'};
+const NAMES = {corte:'Lotes recebidos',tv:'Painel para TV',bonificacao:'Bonificação',lancamentos:'Apontamentos',funcionarios:'Funcionários',estrutura:'Estrutura da fábrica',produtos:'Produtos e operações',niveis:'Níveis e tempos',config:'Configurações',acessos:'Gestão de acessos',importar:'Importar planilha'};
 /* Sub-abas exibidas no cabeçalho de cada página. */
 const SUBS = {
  lancamentos:[['novo','Apontar'],['historico','Histórico'],['ausencias','Ausências'],['horarios','Horários e jornada']],
  bonificacao:[['mes','Fechamento do mês'],['faltas','Faltas'],['salarios','Salários'],['regras','Regras']],
  produtos:[['produtos','Produtos'],['operacoes','Operações'],['tempos','Tempos por produto'],['defeitos','Defeitos de qualidade']],
  estrutura:[['setores','Setores e grupos'],['maquinas','Máquinas'],['funcoes','Funções']],
- niveis:[['tempos','Por funcionário'],['niveis','Níveis']]
+ niveis:[['tempos','Por funcionário'],['niveis','Níveis']],
+ corte:[['lotes','Lotes'],['clientes','Clientes']]
 };
-const sub = {acessos:'usuarios',bonificacao:'mes',produtos:'produtos',lancamentos:'novo',estrutura:'setores',niveis:'tempos'};
+const sub = {corte:'lotes',acessos:'usuarios',bonificacao:'mes',produtos:'produtos',lancamentos:'novo',estrutura:'setores',niveis:'tempos'};
 const $ = s => document.querySelector(s);
 const byId = (collection,id) => (data[collection]||[]).find(x=>String(x.id)===String(id));
 const esc = value => String(value??'').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -889,7 +890,7 @@ async function submitEntry(ev){
    if(entry.realizado===''||!Number.isInteger(total)||total<0)throw Error('Peças realizadas devem ser um número inteiro (0 ou mais).');
    const volsEnv=entry.bipeAtivo&&(entry.volumes||[]).length?entry.volumes.map(x=>({id:x.id,quantidade:entry.volumes.length===1?total:(Number(x.q)||0)})):null;
    if(volsEnv){const idx=volumeIndex();volsEnv.forEach(x=>{const it=idx.get(String(x.id));if(!it)return;const feito=feitoVolRot(x.id,route.id),cabe=Math.max(0,it.v.quantidade-feito);
-    if(x.quantidade>cabe)throw Error(`OP ${it.c.op}: ${byId('processos',route.processo)?.nome||'esta operação'} já tem ${fNum(feito)} de ${fNum(it.v.quantidade)} peças cortadas. ${cabe?'Só cabem mais '+fNum(cabe)+'.':'A operação já está completa.'}`);});}
+    if(x.quantidade>cabe)throw Error(`OP ${it.c.op}: ${byId('processos',route.processo)?.nome||'esta operação'} já tem ${fNum(feito)} de ${fNum(it.v.quantidade)} peças do lote. ${cabe?'Só cabem mais '+fNum(cabe)+'.':'A operação já está completa.'}`);});}
    if(button){button.disabled=true;button.textContent='Gravando...'}
    const resEntry=await window.GUT_API.save('entry',{data:entry.data,funcionario:entry.funcionario,produto:entry.produto,processo:route.processo,roteiro:route.id,inicio:entry.inicio,fim:entry.fim,realizado:total,...(volsEnv?{volumes:volsEnv}:{})});
    if(route.qualidade&&resEntry?.id)abrirQualidadeDepois=resEntry.id;
@@ -1175,8 +1176,8 @@ function config(){return title('Configurações','Integração com Supabase, seg
  '<div class="config-fact"><span>Perfil</span><b>'+esc(data.perfil||'—')+'</b></div></div>'+
  '<div class="separator"></div><p>Use o botão abaixo para sincronizar todos os cadastros e apontamentos.</p>'+
  '<button class="btn btn-primary" data-action="sincronizar">↻ Atualizar dados do Supabase</button></section>'+
- '<section class="card config-block"><h3>Corte e lotes</h3><p>Lance o corte com OP e peças, gere o lote do mês (ex.: <b>01-11-26</b>) dividido em volumes com etiqueta QR e bipe os volumes no apontamento para dar baixa por operação.</p>'+
- (data.perfil==='admin'?'<label class="switch-row"><input type="checkbox" data-action="cfg-corte-toggle" '+(data.usaCorte?'checked':'')+'> <span><b>Usar corte</b><small>'+(data.usaCorte?'Ligado: menu “Corte e lotes” e bipe no apontamento.':'Desligado.')+'</small></span></label>':'<p class="muted-small">'+(data.usaCorte?'Ligado nesta empresa.':'Desligado nesta empresa. Peça a um administrador para ligar.')+'</p>')+'</section>';
+ '<section class="card config-block"><h3>Lotes recebidos</h3><p>Cadastre os clientes que mandam corte para a facção, lance cada lote recebido com prazo de entrega, imprima a etiqueta e bipe no apontamento para acompanhar o % pronto.</p>'+
+ (data.perfil==='admin'?'<label class="switch-row"><input type="checkbox" data-action="cfg-corte-toggle" '+(data.usaCorte?'checked':'')+'> <span><b>Usar lotes recebidos</b><small>'+(data.usaCorte?'Ligado: menu “Lotes recebidos” e bipe no apontamento.':'Desligado.')+'</small></span></label>':'<p class="muted-small">'+(data.usaCorte?'Ligado nesta empresa.':'Desligado nesta empresa. Peça a um administrador para ligar.')+'</p>')+'</section>';
 }
 
 /* ===================== BONIFICAÇÃO ===================== */
@@ -1957,49 +1958,121 @@ async function gradeCadastro(acao, dados, msg) {
 }
 
 /* ---------- página Corte ---------- */
+/* ---------- clientes da facção e prazo de entrega ---------- */
+let loteCli = '';
+const clientesLista = () => data.clientes || [];
+const clientesAtivos = () => clientesLista().filter(k => k.ativo !== false);
+const clienteDe = c => clientesLista().find(k => String(k.id) === String(c.clienteId));
+const nomeCliente = c => clienteDe(c)?.nome || c.cliente || '';
+function somaDias(d, n) { const x = new Date(String(d).slice(0, 10) + 'T12:00:00'); x.setDate(x.getDate() + Number(n || 0)); return x.toISOString().slice(0, 10); }
+function difDias(a, b) { return Math.round((new Date(String(a).slice(0, 10) + 'T12:00:00') - new Date(String(b).slice(0, 10) + 'T12:00:00')) / 864e5); }
+function prazoInfo(c, r) {
+  r = r || resumoCorte(c); const pct = pctCorte(c, r);
+  if (c.entregue) return { cls: 'ent', txt: 'Entregue', sub: fDate(c.entregue) + (c.prazo ? (difDias(c.entregue, c.prazo) > 0 ? ` · ${difDias(c.entregue, c.prazo)} dia(s) depois do prazo` : ' · no prazo') : ''), ordem: 9e9 };
+  if (!c.prazo) return { cls: 'sem', txt: 'Sem prazo', sub: pct >= 100 ? 'pronto para entregar' : '', ordem: 8e9 };
+  const d = difDias(c.prazo, todayLocal()), pronto = r.fin && pct >= 100;
+  if (pronto) return { cls: 'ok', txt: 'Pronto para entregar', sub: 'prazo ' + fDate(c.prazo), ordem: d };
+  if (d < 0) return { cls: 'atr', txt: `Atrasado ${-d} dia${d === -1 ? '' : 's'}`, sub: 'prazo ' + fDate(c.prazo), ordem: d };
+  if (d === 0) return { cls: 'hoje', txt: 'Entrega hoje', sub: `${pct}% pronto`, ordem: d };
+  return { cls: d <= 3 ? 'risco' : 'ok', txt: `Faltam ${d} dia${d === 1 ? '' : 's'}`, sub: 'entrega ' + fDate(c.prazo), ordem: d };
+}
+function clienteStats(k) {
+  const ls = cortesLista().filter(c => String(c.clienteId) === String(k.id));
+  const abertos = ls.filter(c => !c.entregue), hoje = todayLocal(), ini = somaDias(hoje, -27);
+  const rec4 = ls.filter(c => String(c.data).slice(0, 10) >= ini).reduce((s, c) => s + Number(c.quantidade || 0), 0);
+  const emAberto = abertos.reduce((s, c) => { const r = resumoCorte(c); return s + Math.max(0, c.quantidade - (r.prontas || 0)); }, 0);
+  const atras = abertos.filter(c => c.prazo && difDias(c.prazo, hoje) < 0 && !(resumoCorte(c).fin && pctCorte(c, resumoCorte(c)) >= 100)).length;
+  const ent = ls.filter(c => c.entregue && c.prazo), noPrazo = ent.filter(c => difDias(c.entregue, c.prazo) <= 0).length;
+  const prox = abertos.filter(c => c.prazo).sort((a, b) => String(a.prazo).localeCompare(String(b.prazo)))[0];
+  return { total: ls.length, abertos: abertos.length, emAberto, atras, semana: Math.round(rec4 / 4), pontual: ent.length ? Math.round(noPrazo * 100 / ent.length) : null, prox };
+}
+function clienteModal(k) {
+  const v = x => esc(k?.[x] ?? '');
+  showModal(k ? 'Editar cliente' : 'Novo cliente', k ? esc(k.nome) : 'Empresa que manda o corte para a facção costurar.',
+  `${k ? `<input type="hidden" name="id" value="${v('id')}">` : ''}
+  <fieldset class="acc-fs"><legend>Identificação</legend><div class="form-grid">
+   <div class="field"><label for="ckNome">Nome do cliente</label><input class="input" id="ckNome" name="nome" required maxlength="120" value="${v('nome')}" autocomplete="off" placeholder="Ex.: Malharia Bela Moda"></div>
+   <div class="field"><label for="ckDoc">CNPJ</label><input class="input" id="ckDoc" name="documento" maxlength="18" inputmode="numeric" value="${esc(fmtDoc(k?.documento))}" data-mask="doc" placeholder="00.000.000/0000-00"></div>
+   <div class="field full"><label for="ckRaz">Razão social</label><input class="input" id="ckRaz" name="razaoSocial" maxlength="160" value="${v('razaoSocial')}"></div></div></fieldset>
+  <fieldset class="acc-fs"><legend>Combinado com o cliente</legend><div class="form-grid">
+   <div class="field"><label for="ckPrazo">Prazo de entrega padrão</label><div class="input-suf"><input class="input" id="ckPrazo" name="prazoDias" type="number" min="1" max="365" step="1" inputmode="numeric" value="${v('prazoDias')}" placeholder="Ex.: 10"><span>dias</span></div><small class="muted-small">Conta a partir do recebimento. Preenche o prazo do lote sozinho.</small></div>
+   <div class="field"><label for="ckSem">Média que manda por semana</label><div class="input-suf"><input class="input" id="ckSem" name="pecasSemana" type="number" min="0" step="1" inputmode="numeric" value="${v('pecasSemana')}" placeholder="Ex.: 2000"><span>peças</span></div><small class="muted-small">Ajuda a planejar a capacidade da fábrica.</small></div>
+   <div class="field"><label for="ckVal">Valor pago por peça</label><div class="input-suf pre"><span>R$</span><input class="input" id="ckVal" name="valorPeca" inputmode="decimal" value="${k?.valorPeca != null ? esc(String(k.valorPeca).replace('.', ',')) : ''}" placeholder="0,00"></div><small class="muted-small">Opcional. Usado para estimar o faturamento em aberto.</small></div></div></fieldset>
+  <fieldset class="acc-fs"><legend>Contato</legend><div class="form-grid">
+   <div class="field"><label for="ckCont">Pessoa de contato</label><input class="input" id="ckCont" name="contato" maxlength="80" value="${v('contato')}"></div>
+   <div class="field"><label for="ckFone">Telefone / WhatsApp</label><input class="input" id="ckFone" name="telefone" maxlength="16" inputmode="tel" value="${esc(fmtFone(k?.telefone))}" data-mask="fone" placeholder="(00) 00000-0000"></div>
+   <div class="field"><label for="ckMail">E-mail</label><input class="input" id="ckMail" name="email" type="email" maxlength="120" value="${v('email')}"></div>
+   <div class="field acc-cid"><div><label for="ckCid">Cidade</label><input class="input" id="ckCid" name="cidade" maxlength="80" value="${v('cidade')}"></div><div><label for="ckUf">UF</label><input class="input" id="ckUf" name="uf" maxlength="2" value="${v('uf')}" style="text-transform:uppercase"></div></div>
+   <div class="field full"><label for="ckObs">Observações</label><textarea class="input" id="ckObs" name="observacoes" rows="2" maxlength="500" placeholder="Ex.: exige revisão 100%, retira na sexta">${v('observacoes')}</textarea></div></div></fieldset>`,
+  k ? 'Salvar cliente' : 'Cadastrar cliente', 'corte_cliente', 'modal-wide');
+}
+function clientesAba() {
+  const ks = clientesAtivos();
+  const cards = ks.map(k => {
+    const st = clienteStats(k), cap = k.pecasSemana ? Math.round(st.semana * 100 / k.pecasSemana) : null;
+    return `<article class="card acc-row cli-row"><div class="acc-row-main"><span class="acc-ava emp" aria-hidden="true">${esc(iniciais(k.nome))}</span><div class="acc-row-id">
+      <h3>${esc(k.nome)}</h3><p>${[k.razaoSocial ? esc(k.razaoSocial) : '', k.documento ? 'CNPJ ' + esc(fmtDoc(k.documento)) : ''].filter(Boolean).join(' · ') || [k.contato ? esc(nomeGente(k.contato)) : '', k.telefone ? esc(fmtFone(k.telefone)) : ''].filter(Boolean).join(' · ') || '<span class="acc-vazio">Sem dados de contato</span>'}</p>
+      <div class="acc-tags">${k.cidade ? `<span class="pill grey">${esc(k.cidade)}${k.uf ? '/' + esc(k.uf) : ''}</span>` : ''}${st.atras ? `<span class="pill red-pill">${st.atras} atrasado(s)</span>` : ''}${k.observacoes ? `<span class="pill grey" title="${esc(k.observacoes)}">obs.</span>` : ''}</div></div></div>
+     <dl class="acc-facts cli-facts">
+      <div><dt>Prazo padrão</dt><dd>${k.prazoDias ? `<b>${k.prazoDias}</b> dias` : '<span class="acc-vazio">—</span>'}</dd></div>
+      <div><dt>Por semana</dt><dd>${k.pecasSemana ? `combinado <b>${fNum(k.pecasSemana)}</b><br>` : ''}mandou <b>${fNum(st.semana)}</b>${cap != null ? ` <small class="${cap < 80 ? 'warn-text' : ''}">(${cap}%)</small>` : ''}<br><small class="muted-small">média das últimas 4 semanas</small></dd></div>
+      <div><dt>Em aberto</dt><dd><b>${fNum(st.abertos)}</b> lote(s)<br>${fNum(st.emAberto)} peças a fazer${k.valorPeca && st.emAberto ? `<br><small class="muted-small">≈ ${brl(st.emAberto * Number(k.valorPeca))} a faturar</small>` : ''}</dd></div>
+      <div><dt>Entregas</dt><dd>${st.prox ? `próxima <b>${fDate(st.prox.prazo)}</b><br>` : ''}${st.pontual != null ? `${st.pontual}% no prazo` : '<span class="acc-vazio">nenhuma entregue</span>'}</dd></div></dl>
+     <div class="acc-actions">${canEdit() ? `<button class="btn btn-sm btn-primary" data-action="cli-novo-lote" data-id="${esc(k.id)}">＋ Receber lote</button><button class="btn btn-sm" data-action="cli-editar" data-id="${esc(k.id)}">Editar</button>` : ''}<button class="btn btn-sm" data-action="cli-ver-lotes" data-id="${esc(k.id)}">Ver lotes (${st.total})</button>${canEdit() ? `<button class="btn btn-sm btn-danger-soft" data-action="cli-excluir" data-id="${esc(k.id)}">Excluir</button>` : ''}</div></article>`;
+  }).join('');
+  return `<div class="acc-bar"><span class="muted-small">${fNum(ks.length)} cliente(s) cadastrado(s)</span>${canEdit() ? '<button type="button" class="btn btn-primary" data-action="cli-novo">＋ Novo cliente</button>' : ''}</div>
+   <section class="acc-rows">${cards || `<div class="card placeholder"><h3>Nenhum cliente cadastrado</h3><p>Cadastre as empresas que mandam corte para a facção: prazo de entrega combinado, média de peças por semana e contato.</p>${canEdit() ? '<button class="btn btn-primary" data-action="cli-novo">＋ Cadastrar o primeiro cliente</button>' : ''}</div>`}</section>`;
+}
 function cortePagina() {
-  if (!usaCorte()) return title('Corte e lotes', 'Lance o corte, imprima as etiquetas e acompanhe a baixa.') +
-    `<div class="card placeholder"><h3>O corte está desligado nesta empresa</h3><p>Um administrador pode ligar em <b>Configurações → Usar corte</b>.</p>${data.perfil === 'admin' ? '<button class="btn btn-primary" data-action="cfg-corte" data-on="1">Ligar o corte agora</button>' : ''}</div>`;
+  if (!usaCorte()) return title('Lotes recebidos', 'Cortes que os clientes mandam para a facção costurar.') +
+    `<div class="card placeholder"><h3>Os lotes estão desligados nesta empresa</h3><p>Um administrador pode ligar em <b>Configurações → Usar lotes recebidos</b>.</p>${data.perfil === 'admin' ? '<button class="btn btn-primary" data-action="cfg-corte" data-on="1">Ligar agora</button>' : ''}</div>`;
   if (!corteForm.data) corteForm.data = todayLocal();
-  const prods = cadAtivos(data.produtos);
-  const vols = corteForm.vols.length ? corteForm.vols : dividirVolumes(corteForm.total, corteForm.porVol);
-  const soma = vols.reduce((s, q) => s + (Number(q) || 0), 0);
+  const cab = title('Lotes recebidos', 'Cortes que os clientes mandam para costurar: prazo de entrega, % pronto e etiqueta para bipar no apontamento.') + subtabs();
+  if (sub.corte === 'clientes') return cab + clientesAba();
+  const prods = cadAtivos(data.produtos), kcli = clientesLista().find(k => String(k.id) === String(corteForm.clienteId));
   const opIgual = corteForm.op ? cortesLista().filter(c => String(c.op).trim().toUpperCase() === String(corteForm.op).trim().toUpperCase()) : [];
   const novo = !canEdit() ? '' : `<section class="card corte-novo">
-   <div class="section-head"><div><h3 class="section-title">Novo corte</h3><p class="section-sub">Gera o lote <b class="lote-prox">${esc(proximoLote(corteForm.data))}</b> e uma etiqueta para o corte inteiro.</p></div></div>
+   <div class="section-head"><div><h3 class="section-title">Receber lote</h3><p class="section-sub">Gera o lote <b class="lote-prox">${esc(proximoLote(corteForm.data))}</b> e a etiqueta para bipar no apontamento.</p></div></div>
    <form id="corteForm" data-type="corte_novo" class="corte-form" novalidate>
     <div class="corte-grid corte-grid-op">
-     <div class="field"><label for="cOp">OP</label><input class="input" id="cOp" name="op" value="${esc(corteForm.op)}" placeholder="Ex.: 4587" required autocomplete="off"></div>
-     <div class="field"><label for="cCli">Cliente</label><input class="input" id="cCli" name="cliente" value="${esc(corteForm.cliente || '')}" placeholder="Nome do cliente" autocomplete="off" list="cliLista"><datalist id="cliLista">${[...new Set(cortesLista().map(c => c.cliente).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+     <div class="field"><label for="cCliSel">Cliente</label><select class="select" id="cCliSel" name="clienteId"><option value="">${clientesAtivos().length ? 'Selecione o cliente' : 'Nenhum cliente cadastrado'}</option>${clientesAtivos().map(k => `<option value="${esc(k.id)}" ${String(k.id) === String(corteForm.clienteId) ? 'selected' : ''}>${esc(k.nome)}</option>`).join('')}<option value="__novo">＋ Cadastrar novo cliente…</option></select></div>
+     <div class="field"><label for="cOp">OP / pedido do cliente</label><input class="input" id="cOp" name="op" value="${esc(corteForm.op)}" placeholder="Ex.: 4587" required autocomplete="off"></div>
      <div class="field"><label for="cProd">Produto</label><select class="select" id="cProd" name="produto" required><option value="">Selecione o produto</option>${prods.map(p => `<option value="${esc(p.id)}" ${p.id === corteForm.produto ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div>
-     <div class="field"><label for="cTotal">Peças cortadas</label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cTotal" name="total" value="${esc(corteForm.total)}" placeholder="0" required></div>
-     <div class="field"><label for="cData">Data do corte</label><input class="input" type="date" id="cData" name="data" value="${esc(corteForm.data)}" required></div>
-     <div class="field"><label for="cObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="cObs" name="observacao" value="${esc(corteForm.obs || '')}" autocomplete="off"></div>
+     <div class="field"><label for="cTotal">Peças recebidas</label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cTotal" name="total" value="${esc(corteForm.total)}" placeholder="0" required></div>
+     <div class="field"><label for="cData">Recebido em</label><input class="input" type="date" id="cData" name="data" value="${esc(corteForm.data)}" required></div>
+     <div class="field"><label for="cPrazo">Prazo de entrega</label><input class="input" type="date" id="cPrazo" name="prazo" value="${esc(corteForm.prazo || '')}" min="${esc(corteForm.data)}"><small class="muted-small">${kcli?.prazoDias ? `Padrão do cliente: ${kcli.prazoDias} dias${corteForm.prazo ? ` · ${difDias(corteForm.prazo, corteForm.data)} dias a partir do recebimento` : ''}` : corteForm.prazo ? `${difDias(corteForm.prazo, corteForm.data)} dias a partir do recebimento` : 'Data combinada com o cliente.'}</small></div>
+     <div class="field"><label for="cNota">Nota fiscal / romaneio <span class="muted-small">(opcional)</span></label><input class="input" id="cNota" name="nota" value="${esc(corteForm.nota || '')}" autocomplete="off"></div>
+     <div class="field full"><label for="cObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="cObs" name="observacao" value="${esc(corteForm.obs || '')}" autocomplete="off"></div>
     </div>
-    ${opIgual.length ? `<p class="corte-aviso">A OP <b>${esc(corteForm.op)}</b> já tem ${opIgual.length} corte(s): ${opIgual.map(c => `lote ${esc(c.numero)} (${fNum(c.quantidade)} pç)`).join(', ')}. Se for o mesmo corte, use <b>Editar</b> no lote em vez de lançar de novo.</p>` : ''}
-    <div class="corte-actions"><button type="submit" class="btn btn-primary">Gerar corte e etiqueta</button></div>
+    ${opIgual.length ? `<p class="corte-aviso">A OP <b>${esc(corteForm.op)}</b> já tem ${opIgual.length} lote(s): ${opIgual.map(c => `lote ${esc(c.numero)} (${fNum(c.quantidade)} pç)`).join(', ')}. Se for o mesmo lote, use <b>Editar</b> em vez de lançar de novo.</p>` : ''}
+    <div class="corte-actions"><button type="submit" class="btn btn-primary">Receber lote e gerar etiqueta</button></div>
    </form></section>`;
-  const b = corteBusca.trim().toLowerCase();
-  const linhas = cortesLista().map(c => ({ c, r: resumoCorte(c) }))
-    .filter(x => corteFiltro === 'todos' || (corteFiltro === 'abertos' ? x.r.aberto : !x.r.aberto))
-    .filter(x => !b || [x.c.numero, x.c.op, x.c.cliente, byId('produtos', x.c.produto)?.nome].some(s => String(s || '').toLowerCase().includes(b)));
-  const cont = k => cortesLista().filter(c => k === 'todos' || (k === 'abertos' ? resumoCorte(c).aberto : !resumoCorte(c).aberto)).length;
-  const lista = `<section class="card"><div class="section-head"><div><h3 class="section-title">Cortes</h3><p class="section-sub">O percentual finalizado é o que já passou pela operação final do roteiro (ex.: embalagem) contra o que foi cortado.</p></div>
-    <div class="lote-tools"><div class="seg">${[['abertos', 'Em aberto'], ['fechados', 'Finalizados'], ['todos', 'Todos']].map(([k, l]) => `<button type="button" class="seg-btn${corteFiltro === k ? ' on' : ''}" data-action="corte-filtro" data-k="${k}">${l} <small>${cont(k)}</small></button>`).join('')}</div>
-    <input class="input lote-busca" id="loteBusca" type="search" placeholder="Buscar OP, cliente, lote ou produto" value="${esc(corteBusca)}"></div></div>
-   <div class="table-wrap"><table class="table table-cards lote-table"><thead><tr><th>OP</th><th>Cliente</th><th>Produto</th><th>Cortado</th><th>Finalizado</th><th>Situação</th><th></th></tr></thead><tbody>
-   ${linhas.length ? linhas.map(({ c, r }) => {
-      const pct = pctCorte(c, r);
-      return `<tr>${td('OP', `<button type="button" class="lote-num" data-action="corte-ver" data-id="${esc(c.id)}">${esc(c.op)}</button><small class="cell-sub">lote ${esc(c.numero)}</small>`, 'strong card-title')}${td('Cliente', c.cliente ? esc(c.cliente) : '<span class="muted-small">—</span>')}${td('Produto', esc(byId('produtos', c.produto)?.nome || '—'))}
-      ${td('Cortado', `<b>${fNum(c.quantidade)}</b> pç<small class="cell-sub">${esc(fDate(c.data))}${corteUnico(c) ? '' : ' · ' + (c.volumes || []).length + ' vol.'}</small>`)}
-      ${td('Finalizado', r.fin ? `<div class="lote-prog"><span class="bar"><i class="${r.status}" style="width:${pct}%"></i></span><small><b>${pct}%</b> · ${fNum(r.prontas)} de ${fNum(c.quantidade)}</small></div>` : '<small class="muted-small">Produto sem operação final</small>')}
-      ${td('Situação', `<span class="lote-st ${r.status}">${esc(r.rotulo)}</span>`)}
-      ${td('Ações', `<span class="lanc-actions"><button type="button" class="text-btn" data-action="corte-ver" data-id="${esc(c.id)}">Ver andamento</button><button type="button" class="text-btn" data-action="corte-imprimir" data-id="${esc(c.id)}">Etiqueta</button></span>`)}</tr>`;
-    }).join('') : `<tr><td colspan="7" class="empty-row">${cortesLista().length ? 'Nenhum lote neste filtro.' : 'Nenhum corte lançado ainda.'}</td></tr>`}
+  const b = corteBusca.trim().toLowerCase(), hoje = todayLocal();
+  const todas = cortesLista().map(c => { const r = resumoCorte(c); return { c, r, p: prazoInfo(c, r), pct: pctCorte(c, r) }; });
+  const passa = (x, k) => k === 'todos' || (k === 'abertos' ? !x.c.entregue : k === 'prontos' ? !x.c.entregue && x.r.fin && x.pct >= 100 : k === 'atrasados' ? !x.c.entregue && x.p.cls === 'atr' : !!x.c.entregue);
+  const base = todas.filter(x => !loteCli || String(x.c.clienteId) === String(loteCli));
+  const linhas = base.filter(x => passa(x, corteFiltro))
+    .filter(x => !b || [x.c.numero, x.c.op, nomeCliente(x.c), x.c.nota, byId('produtos', x.c.produto)?.nome].some(t => String(t || '').toLowerCase().includes(b)))
+    .sort((a, b2) => corteFiltro === 'fechados' ? String(b2.c.entregue).localeCompare(String(a.c.entregue)) : a.p.ordem - b2.p.ordem || String(a.c.data).localeCompare(String(b2.c.data)));
+  const ab = base.filter(x => !x.c.entregue);
+  const kpi = `<div class="lote-kpis">
+    <div class="kpi"><span class="kpi-label">Lotes em aberto</span><div class="kpi-value">${fNum(ab.length)}</div><span class="kpi-sub">${fNum(ab.reduce((s, x) => s + Number(x.c.quantidade || 0), 0))} peças recebidas</span></div>
+    <div class="kpi"><span class="kpi-label">Peças a fazer</span><div class="kpi-value">${fNum(ab.reduce((s, x) => s + Math.max(0, x.c.quantidade - (x.r.prontas || 0)), 0))}</div><span class="kpi-sub">até a operação final</span></div>
+    <div class="kpi ${ab.some(x => x.p.cls === 'atr') ? 'kpi-bad' : ''}"><span class="kpi-label">Atrasados</span><div class="kpi-value">${fNum(ab.filter(x => x.p.cls === 'atr').length)}</div><span class="kpi-sub">passaram do prazo</span></div>
+    <div class="kpi"><span class="kpi-label">Entregas em 7 dias</span><div class="kpi-value">${fNum(ab.filter(x => x.c.prazo && difDias(x.c.prazo, hoje) >= 0 && difDias(x.c.prazo, hoje) <= 7).length)}</div><span class="kpi-sub">${fNum(ab.filter(x => x.r.fin && x.pct >= 100).length)} pronto(s) para entregar</span></div></div>`;
+  const lista = `<section class="card"><div class="section-head"><div><h3 class="section-title">Lotes</h3><p class="section-sub">% pronto = peças que já passaram pela operação final do roteiro (ex.: embalagem). Em aberto até você marcar como entregue.</p></div>
+    <div class="lote-tools"><div class="seg">${[['abertos', 'Em aberto'], ['atrasados', 'Atrasados'], ['prontos', 'Prontos'], ['fechados', 'Entregues'], ['todos', 'Todos']].map(([k, l]) => `<button type="button" class="seg-btn${corteFiltro === k ? ' on' : ''}" data-action="corte-filtro" data-k="${k}">${l} <small>${base.filter(x => passa(x, k)).length}</small></button>`).join('')}</div>
+    ${clientesAtivos().length ? `<select class="select lote-cli" id="loteCli" aria-label="Filtrar por cliente"><option value="">Todos os clientes</option>${clientesLista().map(k => `<option value="${esc(k.id)}" ${String(k.id) === String(loteCli) ? 'selected' : ''}>${esc(k.nome)}</option>`).join('')}</select>` : ''}
+    <input class="input lote-busca" id="loteBusca" type="search" placeholder="Buscar OP, cliente, lote ou nota" value="${esc(corteBusca)}"></div></div>
+   <div class="table-wrap"><table class="table table-cards lote-table"><thead><tr><th>OP / lote</th><th>Cliente</th><th>Produto</th><th>Peças</th><th>Pronto</th><th>Entrega</th><th></th></tr></thead><tbody>
+   ${linhas.length ? linhas.map(({ c, r, p, pct }) => `<tr class="${p.cls === 'atr' ? 'row-atr' : ''}">${td('OP / lote', `<button type="button" class="lote-num" data-action="corte-ver" data-id="${esc(c.id)}">${esc(c.op)}</button><small class="cell-sub">lote ${esc(c.numero)}${c.nota ? ' · ' + (/^\s*(nf|romaneio|rom)/i.test(c.nota) ? '' : 'NF ') + esc(c.nota) : ''}</small>`, 'strong card-title')}${td('Cliente', nomeCliente(c) ? esc(nomeCliente(c)) : '<span class="muted-small">—</span>')}${td('Produto', esc(byId('produtos', c.produto)?.nome || '—'))}
+      ${td('Peças', `<b>${fNum(c.quantidade)}</b><small class="cell-sub">recebido ${esc(fDate(c.data))}</small>`)}
+      ${td('Pronto', r.fin ? `<div class="lote-prog"><span class="bar"><i class="${r.status}" style="width:${pct}%"></i></span><small><b>${pct}%</b> · ${fNum(r.prontas)} de ${fNum(c.quantidade)}</small></div>` : '<small class="muted-small">Produto sem operação final</small>')}
+      ${td('Entrega', `<span class="prazo-st ${p.cls}">${esc(p.txt)}</span>${p.sub ? `<small class="cell-sub">${esc(p.sub)}</small>` : ''}`)}
+      ${td('Ações', `<span class="lanc-actions"><button type="button" class="text-btn" data-action="corte-ver" data-id="${esc(c.id)}">Ver</button><button type="button" class="text-btn" data-action="corte-imprimir" data-id="${esc(c.id)}">Etiqueta</button>${canEdit() && !c.entregue ? `<button type="button" class="text-btn" data-action="lote-entregar" data-id="${esc(c.id)}">Entregar</button>` : ''}</span>`)}</tr>`).join('') : `<tr><td colspan="7" class="empty-row">${cortesLista().length ? 'Nenhum lote neste filtro.' : 'Nenhum lote recebido ainda.'}</td></tr>`}
    </tbody></table></div></section>`;
-  return title('Corte e lotes', 'Lance o corte pela OP, imprima a etiqueta e acompanhe a produção de hora em hora até a embalagem.') + novo + cadastroGrade() + lista;
+  return cab + kpi + novo + lista;
 }
-
 /* ---------- detalhe do lote (baixa) ---------- */
 function corteDetalhe(id) {
   const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
@@ -2014,11 +2087,11 @@ function corteDetalhe(id) {
   const mat = `<div class="table-wrap"><table class="table vol-matriz"><thead><tr><th>Volume</th><th>Peças</th>${rota.map(o => `<th title="${esc(byId('processos', o.processo)?.nome || '')}">${esc(o.etapa || '')}${o.final ? '★' : ''}</th>`).join('')}</tr></thead><tbody>
     ${(c.volumes || []).map(v => `<tr><td><b>V${v.numero}</b>${volItem(c, v) ? ` <span class="vm-desc">${esc(volDesc(c, v))}</span>` : ''} <small class="muted-small">${esc(v.codigo)}</small></td><td>${fNum(v.quantidade)}</td>${rota.map(o => { const f = feitoVolRot(v.id, o.id); const st = f > v.quantidade ? 'excesso' : f >= v.quantidade ? 'ok' : f > 0 ? 'andamento' : 'novo'; return `<td class="vm ${st}">${f ? fNum(f) : '·'}</td>`; }).join('')}</tr>`).join('')}
     </tbody></table></div><p class="muted-small vm-leg"><span class="vm ok">completo</span> <span class="vm andamento">parcial</span> <span class="vm excesso">passou</span> · ★ operação final · as colunas são as etapas do roteiro</p>`;
-  const body = `<div class="lote-head"><div><span class="muted-small">OP</span><b class="lote-big">${esc(c.op)}</b></div><div><span class="muted-small">Cliente</span><b>${esc(c.cliente || '—')}</b></div><div><span class="muted-small">Produto</span><b>${esc(byId('produtos', c.produto)?.nome || '—')}</b></div><div><span class="muted-small">Cortado</span><b>${fNum(c.quantidade)} pç</b></div><div><span class="muted-small">Finalizado</span><b>${r.fin ? pctCorte(c, r) + '%' : '—'}</b></div><div><span class="muted-small">Situação</span><span class="lote-st ${r.status}">${esc(r.rotulo)}</span></div></div>
-    ${c.observacao ? `<p class="muted-small">${esc(c.observacao)}</p>` : ''}
+  const body = `<div class="lote-head"><div><span class="muted-small">OP</span><b class="lote-big">${esc(c.op)}</b></div><div><span class="muted-small">Cliente</span><b>${esc(nomeCliente(c) || '—')}</b></div><div><span class="muted-small">Produto</span><b>${esc(byId('produtos', c.produto)?.nome || '—')}</b></div><div><span class="muted-small">Peças</span><b>${fNum(c.quantidade)}</b></div><div><span class="muted-small">Pronto</span><b>${r.fin ? pctCorte(c, r) + '%' : '—'}</b></div><div><span class="muted-small">Entrega</span><span class="prazo-st ${prazoInfo(c, r).cls}">${esc(prazoInfo(c, r).txt)}</span></div></div>
+    <p class="muted-small lote-meta">Recebido em ${fDate(c.data)}${c.prazo ? ' · prazo ' + fDate(c.prazo) : ''}${c.nota ? ' · NF/romaneio ' + esc(c.nota) : ''}${c.entregue ? ' · entregue em ' + fDate(c.entregue) : ''}${c.observacao ? ' · ' + esc(c.observacao) : ''}</p>
     <h4 class="baixa-tit">Andamento por operação</h4>${opsHtml}${gradeBaixa(c)}${corteUnico(c) ? '' : `<h4 class="baixa-tit">Por volume</h4>${mat}`}
-    <div class="lote-foot"><button type="button" class="btn" data-action="corte-imprimir" data-id="${esc(c.id)}">🖨 Imprimir etiqueta</button>${canEdit() ? `<button type="button" class="btn" data-action="corte-editar" data-id="${esc(c.id)}">Editar corte</button><button type="button" class="btn danger-outline" data-action="corte-excluir" data-id="${esc(c.id)}">Excluir corte</button>` : ''}</div>`;
-  showModal('OP ' + c.op, `Lote ${esc(c.numero)} · cortado em ${fDate(c.data)}`, body, 'Fechar', 'corte_ver', 'modal-wide');
+    <div class="lote-foot"><button type="button" class="btn" data-action="corte-imprimir" data-id="${esc(c.id)}">🖨 Imprimir etiqueta</button>${canEdit() ? `${c.entregue ? `<button type="button" class="btn" data-action="lote-desentregar" data-id="${esc(c.id)}">Desfazer entrega</button>` : `<button type="button" class="btn btn-primary" data-action="lote-entregar" data-id="${esc(c.id)}">✓ Marcar como entregue</button>`}<button type="button" class="btn" data-action="corte-editar" data-id="${esc(c.id)}">Editar lote</button><button type="button" class="btn danger-outline" data-action="corte-excluir" data-id="${esc(c.id)}">Excluir lote</button>` : ''}</div>`;
+  showModal('OP ' + c.op, `Lote ${esc(c.numero)}${nomeCliente(c) ? ' · ' + esc(nomeCliente(c)) : ''}`, body, 'Fechar', 'corte_ver', 'modal-wide');
   const sb = document.querySelector('#modalForm [type=submit]'); if (sb) sb.dataset.fechar = '1';
 }
 function gradeBaixa(c) {
@@ -2040,11 +2113,13 @@ function corteEditar(id) {
   const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
   const body = `<div class="form-grid"><input type="hidden" name="id" value="${esc(c.id)}">
     <div class="field"><label for="ceOp">OP</label><input class="input" id="ceOp" name="op" value="${esc(c.op)}" required></div>
-    <div class="field"><label for="ceCli">Cliente</label><input class="input" id="ceCli" name="cliente" value="${esc(c.cliente || '')}"></div>
+    <div class="field"><label for="ceCli">Cliente</label><select class="select" id="ceCli" name="clienteId"><option value="">Sem cliente</option>${clientesLista().filter(k => k.ativo !== false || String(k.id) === String(c.clienteId)).map(k => `<option value="${esc(k.id)}" ${String(k.id) === String(c.clienteId) ? 'selected' : ''}>${esc(k.nome)}</option>`).join('')}</select></div>
+    <div class="field"><label for="cePrazo">Prazo de entrega</label><input class="input" type="date" id="cePrazo" name="prazo" value="${esc(String(c.prazo || '').slice(0, 10))}"></div>
+    <div class="field"><label for="ceNota">Nota fiscal / romaneio</label><input class="input" id="ceNota" name="nota" value="${esc(c.nota || '')}"></div>
     <div class="field full"><label for="ceObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="ceObs" name="observacao" value="${esc(c.observacao || '')}"></div>
-    ${corteUnico(c) && (c.volumes || [])[0] ? `<div class="field"><label for="ceQ">Peças cortadas</label><input class="input" id="ceQ" type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(c.volumes[0].id)}" value="${esc(c.volumes[0].quantidade)}"><small class="muted-small">Não pode ficar abaixo do que já foi lançado em alguma operação.</small></div>` : `<div class="field full"><label>Peças por volume</label><div class="vol-chips">${(c.volumes || []).map(v => `<label class="vol-chip" title="${esc(volDesc(c, v))}"><span>V${v.numero}${volItem(c, v) ? ' · ' + esc(tamNome(volItem(c, v).tamanho)) : ''}</span><input type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(v.id)}" value="${esc(v.quantidade)}"></label>`).join('')}</div>
+    ${corteUnico(c) && (c.volumes || [])[0] ? `<div class="field"><label for="ceQ">Peças recebidas</label><input class="input" id="ceQ" type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(c.volumes[0].id)}" value="${esc(c.volumes[0].quantidade)}"><small class="muted-small">Não pode ficar abaixo do que já foi lançado em alguma operação.</small></div>` : `<div class="field full"><label>Peças por volume</label><div class="vol-chips">${(c.volumes || []).map(v => `<label class="vol-chip" title="${esc(volDesc(c, v))}"><span>V${v.numero}${volItem(c, v) ? ' · ' + esc(tamNome(volItem(c, v).tamanho)) : ''}</span><input type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(v.id)}" value="${esc(v.quantidade)}"></label>`).join('')}</div>
     <small class="muted-small">Se mudar as quantidades, reimprima as etiquetas.</small></div>`}</div>`;
-  showModal('Editar corte · OP ' + c.op, esc(byId('produtos', c.produto)?.nome || ''), body, 'Salvar alterações', 'corte_editar');
+  showModal('Editar lote · OP ' + c.op, esc(byId('produtos', c.produto)?.nome || ''), body, 'Salvar alterações', 'corte_editar');
 }
 async function corteExcluir(id) {
   const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
@@ -2071,27 +2146,40 @@ async function corteSubmit(form, type, button) {
       toast(`Lote ${r?.numero} gerado: ${r?.sublotes} sublote(s), ${r?.volumes} volume(s), ${fNum(r?.quantidade ?? total)} peças.`);
       if (r?.id && confirmar(`Lote ${r.numero} gerado. Imprimir as ${r.volumes} etiqueta(s) agora?`)) corteImprimir(r.id);
     } else if (type === 'corte_novo') {
-      const op = String(form.op.value || '').trim(), prod = form.produto.value, total = parseInt(form.total.value, 10), cliente = String(form.cliente.value || '').trim();
-      if (!op) throw Error('Informe a OP.');
+      const op = String(form.op.value || '').trim(), prod = form.produto.value, total = parseInt(form.total.value, 10), clienteId = form.clienteId.value === '__novo' ? '' : form.clienteId.value, prazo = form.prazo.value;
+      if (!clienteId && clientesAtivos().length) throw Error('Escolha o cliente que mandou o lote.');
+      if (!op) throw Error('Informe a OP ou o pedido do cliente.');
       if (!prod) throw Error('Escolha o produto.');
-      if (!(total > 0)) throw Error('Informe as peças cortadas.');
+      if (!(total > 0)) throw Error('Informe as peças recebidas.');
+      if (prazo && prazo < form.data.value) throw Error('O prazo de entrega não pode ser antes do recebimento.');
       const igual = cortesLista().filter(c => String(c.op).trim().toUpperCase() === op.toUpperCase());
-      if (igual.length && !confirmar(`A OP ${op} já tem corte lançado (${igual.map(c => 'lote ' + c.numero).join(', ')}). Lançar outro corte para a mesma OP?`)) return;
+      if (igual.length && !confirmar(`A OP ${op} já tem lote lançado (${igual.map(c => 'lote ' + c.numero).join(', ')}). Lançar outro lote para a mesma OP?`)) return;
       if (button) { button.disabled = true; button.textContent = 'Gerando...'; }
-      const r = await window.GUT_API.corte('criar', { op, cliente, produto: prod, data: form.data.value, observacao: String(form.observacao.value || '').trim(), volumes: [total] });
-      corteForm = { op: '', cliente: '', produto: '', data: form.data.value, total: '', porVol: '', vols: [], obs: '' };
+      const r = await window.GUT_API.corte('criar', { op, clienteId, prazo, nota: String(form.nota.value || '').trim(), produto: prod, data: form.data.value, observacao: String(form.observacao.value || '').trim(), volumes: [total] });
+      corteForm = { op: '', clienteId: '', produto: '', data: form.data.value, total: '', prazo: '', nota: '', porVol: '', vols: [], obs: '' };
       await loadData();
-      toast(`Corte da OP ${op} gerado: lote ${r?.numero}, ${fNum(r?.quantidade)} peças.`);
-      if (r?.id && confirmar(`Corte da OP ${op} gerado (lote ${r.numero}). Imprimir a etiqueta agora?`)) corteImprimir(r.id);
+      toast(`Lote ${r?.numero} recebido: OP ${op}, ${fNum(r?.quantidade)} peças.`);
+      if (r?.id && confirmar(`Lote ${r.numero} (OP ${op}) gerado. Imprimir a etiqueta agora?`)) corteImprimir(r.id);
     } else if (type === 'corte_editar') {
       const fd = new FormData(form), vols = [];
       fd.forEach((v, k) => { if (k.startsWith('vol_')) vols.push({ id: k.slice(4), quantidade: parseInt(v, 10) }); });
       if (vols.some(v => !(v.quantidade > 0))) throw Error('Cada volume precisa ter pelo menos 1 peça.');
       if (button) { button.disabled = true; button.textContent = 'Gravando...'; }
-      await window.GUT_API.corte('editar', { id: fd.get('id'), op: fd.get('op'), cliente: fd.get('cliente') ?? undefined, observacao: fd.get('observacao'), volumes: vols });
-      closeModal(); await loadData(); toast('Corte atualizado.');
+      await window.GUT_API.corte('editar', { id: fd.get('id'), op: fd.get('op'), observacao: fd.get('observacao'), volumes: vols });
+      await window.GUT_API.cliente('lote', { id: fd.get('id'), clienteId: fd.get('clienteId') || '', prazo: fd.get('prazo') || '', nota: fd.get('nota') || '' });
+      closeModal(); await loadData(); toast('Lote atualizado.');
+    } else if (type === 'corte_cliente') {
+      const fd = new FormData(form), g = k => String(fd.get(k) || '').trim();
+      if (!g('nome')) throw Error('Informe o nome do cliente.');
+      if (g('uf') && g('uf').length !== 2) throw Error('A UF tem 2 letras (ex.: SP).');
+      if (button) { button.disabled = true; button.textContent = 'Gravando...'; }
+      const novo = !g('id');
+      const r = await window.GUT_API.cliente('salvar', { id: g('id'), nome: g('nome'), razaoSocial: g('razaoSocial'), documento: soDig(g('documento')) || g('documento'), contato: g('contato'), telefone: soDig(g('telefone')), email: g('email').toLowerCase(), cidade: g('cidade'), uf: g('uf').toUpperCase(), prazoDias: g('prazoDias'), pecasSemana: g('pecasSemana'), valorPeca: g('valorPeca').replace(/\./g, '').replace(',', '.'), observacoes: g('observacoes') });
+      closeModal(); await loadData();
+      if (novo && cliVoltarLote) { cliVoltarLote = false; sub.corte = 'lotes'; corteForm.clienteId = r?.id || ''; aplicarPrazoPadrao(); render(); }
+      toast(novo ? `Cliente ${g('nome')} cadastrado.` : 'Cliente atualizado.');
     } else if (type === 'corte_ver') { closeModal(); }
-  } catch (e) { toast('Não foi possível gravar: ' + (e.message || String(e))); if (button) { button.disabled = false; button.textContent = type === 'corte_novo' ? 'Gerar corte e etiqueta' : 'Salvar alterações'; } }
+  } catch (e) { toast('Não foi possível gravar: ' + (e.message || String(e))); if (button) { button.disabled = false; button.textContent = type === 'corte_novo' ? 'Receber lote e gerar etiqueta' : type === 'corte_cliente' ? 'Salvar cliente' : 'Salvar alterações'; } }
 }
 
 /* ---------- etiquetas para imprimir ---------- */
@@ -2101,8 +2189,8 @@ function corteImprimir(id) {
   if (!w) { toast('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
   const prod = byId('produtos', c.produto)?.nome || '', emp = data.empresa?.nome || '', n = (c.volumes || []).length;
   const un = corteUnico(c);
-  const tickets = (c.volumes || []).map(v => `<article class="tk${volItem(c, v) ? ' tk-grade' : ''}${un ? ' tk-un' : ''}"><header><span>${esc(emp)}</span><span>Corte ${esc(fDate(c.data))}</span></header>
-    <div class="tk-body"><div class="tk-info">${un ? `<small>OP</small><b class="tk-lote">${esc(c.op)}</b>${c.cliente ? `<div class="tk-cli">${esc(c.cliente)}</div>` : ''}<div class="tk-vol">LOTE <b>${esc(c.numero)}</b></div>` : `<small>LOTE</small><b class="tk-lote">${esc(c.numero)}</b>${volItem(c, v) ? `<div class="tk-sub">SUBLOTE ${esc(subNum(c, v))}</div>` : ''}<div class="tk-vol">VOLUME <b>${v.numero}</b> / ${n}</div>`}
+  const tickets = (c.volumes || []).map(v => `<article class="tk${volItem(c, v) ? ' tk-grade' : ''}${un ? ' tk-un' : ''}"><header><span>${esc(emp)}</span><span>${c.prazo ? 'Entrega ' + esc(fDate(c.prazo)) : 'Recebido ' + esc(fDate(c.data))}</span></header>
+    <div class="tk-body"><div class="tk-info">${un ? `<small>OP</small><b class="tk-lote">${esc(c.op)}</b>${nomeCliente(c) ? `<div class="tk-cli">${esc(nomeCliente(c))}</div>` : ''}<div class="tk-vol">LOTE <b>${esc(c.numero)}</b></div>` : `<small>LOTE</small><b class="tk-lote">${esc(c.numero)}</b>${volItem(c, v) ? `<div class="tk-sub">SUBLOTE ${esc(subNum(c, v))}</div>` : ''}<div class="tk-vol">VOLUME <b>${v.numero}</b> / ${n}</div>`}
       <dl><dt>Produto</dt><dd>${esc(prod)}</dd>${volItem(c, v) ? `<dt>Cor/Tam.</dt><dd class="tk-ct">${esc(corNome(volItem(c, v).cor))} · <b>${esc(tamNome(volItem(c, v).tamanho))}</b></dd>` : ''}${un ? '' : `<dt>OP</dt><dd>${esc(c.op)}</dd>${c.cliente ? `<dt>Cliente</dt><dd>${esc(c.cliente)}</dd>` : ''}`}<dt>Peças</dt><dd class="tk-q">${fNum(v.quantidade)}</dd></dl></div>
       <div class="tk-qr"><div class="qr">${window.GUTQR ? window.GUTQR.svg(v.codigo) : ''}</div><code>${esc(v.codigo)}</code></div></div></article><!--tk-->`).join('');
   w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Etiqueta OP ${esc(c.op)} · lote ${esc(c.numero)}</title>
@@ -2132,23 +2220,23 @@ function corteImprimir(id) {
 /* ---------- bipe no apontamento ---------- */
 function bipeBar() {
   if (!usaCorte() || entry.modo !== 'producao') return '';
-  if (!entry.bipeAtivo) return `<div class="bipe-box"><div class="bipe-row"><b>Apontamento manual</b><button type="button" class="btn" data-action="bipe-ativar">▦ Bipar corte / OP</button></div><small class="muted-small">O vínculo com o corte é opcional. Preencha os campos normalmente ou bipe a etiqueta do corte.</small></div>`;
+  if (!entry.bipeAtivo) return `<div class="bipe-box"><div class="bipe-row"><b>Apontamento manual</b><button type="button" class="btn" data-action="bipe-ativar">▦ Bipar lote / OP</button></div><small class="muted-small">O vínculo com o lote é opcional. Preencha os campos normalmente ou bipe a etiqueta do lote.</small></div>`;
   const vols = entry.volumes || [], idx = volumeIndex();
   const chips = vols.map((x, i) => {
     const it = idx.get(String(x.id)); if (!it) return '';
     const feito = entry.roteiro ? feitoVolRot(x.id, entry.roteiro) : 0, depois = feito + (Number(vols.length > 1 ? x.q : entry.realizado) || 0);
     const cabe = Math.max(0, it.v.quantidade - feito), un = corteUnico(it.c);
-    const aviso = entry.roteiro && depois > it.v.quantidade ? `<small class="bipe-warn">${cabe ? `só cabem mais ${fNum(cabe)} nesta operação — não será aceito acima disso` : 'esta operação já está completa no corte'}</small>` :
+    const aviso = entry.roteiro && depois > it.v.quantidade ? `<small class="bipe-warn">${cabe ? `só cabem mais ${fNum(cabe)} nesta operação — não será aceito acima disso` : 'esta operação já está completa no lote'}</small>` :
       entry.roteiro ? `<small class="bipe-info">${fNum(feito)} de ${fNum(it.v.quantidade)} já lançadas nesta operação · faltam ${fNum(cabe)}</small>` : '<small class="bipe-info">Escolha a operação para ver o saldo.</small>';
     const r = resumoCorte(it.c), pct = pctCorte(it.c, r);
-    return `<div class="bipe-chip${aviso.includes('bipe-warn') ? ' warn' : ''}"><div><b>OP ${esc(it.c.op)}${it.c.cliente ? ' · ' + esc(it.c.cliente) : ''}</b><small>Lote ${esc(un ? it.c.numero : subNum(it.c, it.v) + ' · V' + it.v.numero)} · ${fNum(it.v.quantidade)} cortadas${r.fin ? ` · ${pct}% finalizado` : ''}</small>${aviso}</div>
+    return `<div class="bipe-chip${aviso.includes('bipe-warn') ? ' warn' : ''}"><div><b>OP ${esc(it.c.op)}${nomeCliente(it.c) ? ' · ' + esc(nomeCliente(it.c)) : ''}</b><small>Lote ${esc(un ? it.c.numero : subNum(it.c, it.v) + ' · V' + it.v.numero)} · ${fNum(it.v.quantidade)} peças${r.fin ? ` · ${pct}% pronto` : ''}${it.c.prazo && !it.c.entregue ? ` · entrega ${esc(fDate(it.c.prazo))}` : ''}</small>${aviso}</div>
       ${vols.length > 1 ? `<label>Peças <input type="number" min="0" step="1" inputmode="numeric" data-bipeq="${i}" value="${esc(x.q)}"></label>` : ''}
       <button type="button" class="bipe-x" data-action="bipe-remover" data-i="${i}" aria-label="Tirar volume V${it.v.numero}">×</button></div>`;
   }).join('');
-  return `<div class="bipe-box"><div class="bipe-row"><label for="bipeInput" class="bipe-label">▦ Bipar corte</label>
+  return `<div class="bipe-box"><div class="bipe-row"><label for="bipeInput" class="bipe-label">▦ Bipar lote</label>
     <input class="input bipe-input" id="bipeInput" placeholder="Bipe a etiqueta ou digite a OP" autocomplete="off" enterkeyhint="go">
     <button type="button" class="btn" data-action="bipe-confirmar">Adicionar</button><button type="button" class="btn" data-action="bipe-camera">📷 Câmera</button><button type="button" class="btn" data-action="bipe-manual">Manual</button></div>
-    ${vols.length ? `<div class="bipe-list">${chips}</div>${vols.length > 1 ? '<small class="muted-small">As peças somam no campo “Peças realizadas”.</small>' : ''}` : '<small class="muted-small">Bipando a etiqueta ou digitando a OP, o produto e o saldo do corte já entram no apontamento. O sistema não aceita mais peças do que foi cortado.</small>'}</div>`;
+    ${vols.length ? `<div class="bipe-list">${chips}</div>${vols.length > 1 ? '<small class="muted-small">As peças somam no campo “Peças realizadas”.</small>' : ''}` : '<small class="muted-small">Bipando a etiqueta ou digitando a OP, o produto e o saldo do lote já entram no apontamento. O sistema não aceita mais peças do que o lote tem.</small>'}</div>`;
 }
 function bipeSomar() {
   if ((entry.volumes || []).length < 2) return; // um corte só: as peças são as do campo “Peças realizadas”
@@ -2159,16 +2247,16 @@ function bipeSomar() {
 function bipeProcessar(codigo) {
   if (!String(codigo || '').trim()) return;
   const it = acharVolume(codigo, entry.roteiro);
-  if (!it) { toast('Não achei corte com a OP ou etiqueta ' + String(codigo).trim() + '. Confira se o corte foi lançado nesta empresa.'); bipeFoco(); return; }
+  if (!it) { toast('Não achei lote com a OP ou etiqueta ' + String(codigo).trim() + '. Confira se o lote foi recebido nesta empresa.'); bipeFoco(); return; }
   entry.volumes = entry.volumes || [];
   if (entry.volumes.some(x => String(x.id) === String(it.v.id))) { toast(`A OP ${it.c.op} já está neste apontamento.`); bipeFoco(); return; }
-  if (entry.volumes.length && entry.produto && entry.produto !== it.c.produto) { toast('Este corte é de outro produto. Registre um apontamento separado.'); bipeFoco(); return; }
+  if (entry.volumes.length && entry.produto && entry.produto !== it.c.produto) { toast('Este lote é de outro produto. Registre um apontamento separado.'); bipeFoco(); return; }
   if (entry.produto !== it.c.produto) { entry.produto = it.c.produto; entry.roteiro = ''; }
   const feito = entry.roteiro ? feitoVolRot(it.v.id, entry.roteiro) : 0;
   entry.volumes.push({ id: String(it.v.id), q: entry.volumes.length ? Math.max(0, it.v.quantidade - feito) : '' });
   bipeSomar();
   render();
-  toast(`OP ${it.c.op}${it.c.cliente ? ' · ' + it.c.cliente : ''} — ${byId('produtos', it.c.produto)?.nome || ''}, ${fNum(it.v.quantidade)} peças cortadas${entry.roteiro ? '' : '. Escolha a operação.'}`);
+  toast(`OP ${it.c.op}${nomeCliente(it.c) ? ' · ' + nomeCliente(it.c) : ''} — ${byId('produtos', it.c.produto)?.nome || ''}, ${fNum(it.v.quantidade)} peças${entry.roteiro ? '' : '. Escolha a operação.'}`);
   bipeFoco();
 }
 function bipeFoco() { const b = $('#bipeInput'); if (b && matchMedia('(pointer:fine)').matches) b.focus(); }
@@ -2227,7 +2315,7 @@ document.addEventListener('input', ev => {
   if (t.dataset?.bipeq != null) { const x = (entry.volumes || [])[+t.dataset.bipeq]; if (x) { x.q = t.value; bipeSomar(); if (typeof paintPreview === 'function') paintPreview(); } }
   if (t.dataset?.volq != null) { const vols = corteForm.vols.length ? corteForm.vols : dividirVolumes(corteForm.total, corteForm.porVol); vols[+t.dataset.volq] = t.value; corteForm.vols = vols; const h = document.querySelector('.vol-preview-head span'); if (h) { const s = vols.reduce((a, q) => a + (Number(q) || 0), 0); h.innerHTML = fNum(s) + ' peças' + (corteForm.total && s !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''); } }
   if (t.id === 'loteBusca') { corteBusca = t.value; const pos = t.selectionStart; render(); const n = $('#loteBusca'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } } }
-  if (t.closest?.('#corteForm')) { const k = { cOp: 'op', cCli: 'cliente', cTotal: 'total', cObs: 'obs' }[t.id]; if (k) corteForm[k] = t.value; }
+  if (t.closest?.('#corteForm')) { const k = { cOp: 'op', cTotal: 'total', cObs: 'obs', cNota: 'nota' }[t.id]; if (k) corteForm[k] = t.value; }
   if (t.dataset?.gfolhas != null) corteForm.cores[+t.dataset.gfolhas].folhas = t.value;
   if (t.dataset?.griscos != null) corteForm.tams[+t.dataset.griscos].riscos = t.value;
   if (t.dataset?.gfolhas != null || t.dataset?.griscos != null || t.id === 'cPor') { if (t.id === 'cPor') corteForm.porVol = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); }
@@ -2235,25 +2323,49 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.dataset?.bipeq != null) { const box = document.querySelector('.bipe-box'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = bipeBar(); try { box.replaceWith(tmp.firstElementChild); } catch (_) { } } return; }
+  if (t.id === 'loteCli') { loteCli = t.value; render(); return; }
   if (!t.closest?.('#corteForm')) return;
+  if (t.id === 'cCliSel') { if (t.value === '__novo') { t.value = corteForm.clienteId || ''; cliVoltarLote = true; clienteModal(null); return; } corteForm.clienteId = t.value; aplicarPrazoPadrao(true); render(); return; }
+  if (t.id === 'cPrazo') { corteForm.prazo = t.value; corteForm.prazoManual = !!t.value; render(); return; }
   if (t.id === 'cProd') corteForm.produto = t.value;
   if (t.dataset?.gcor != null) { corteForm.cores[+t.dataset.gcor].cor = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); return; }
   if (t.dataset?.gtam != null) { corteForm.tams[+t.dataset.gtam].tam = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); return; }
   if (t.id === 'cPor' && usaGrade()) { corteForm.porVol = t.value; return; }
-  if (t.id === 'cData') { corteForm.data = t.value; render(); }
+  if (t.id === 'cData') { corteForm.data = t.value; aplicarPrazoPadrao(); render(); }
   if (t.id === 'cTotal') corteForm.total = t.value;
   if (t.id === 'cOp') { // OP que já existe: puxa cliente e produto do corte anterior
     corteForm.op = t.value; const ant = cortesLista().find(c => String(c.op).trim().toUpperCase() === t.value.trim().toUpperCase());
-    if (ant) { if (!String(corteForm.cliente || '').trim()) corteForm.cliente = ant.cliente || ''; if (!corteForm.produto) corteForm.produto = ant.produto; }
-    render(); setTimeout(() => $('#cCli')?.focus(), 0); }
+    if (ant) { if (!corteForm.clienteId && ant.clienteId) { corteForm.clienteId = ant.clienteId; aplicarPrazoPadrao(); } if (!corteForm.produto) corteForm.produto = ant.produto; }
+    render(); setTimeout(() => $('#cProd')?.focus(), 0); }
 });
 document.addEventListener('submit', ev => {
   const f = ev.target; if (f?.id !== 'corteForm') return;
   ev.preventDefault(); ev.stopImmediatePropagation();
   corteSubmit(f, 'corte_novo', f.querySelector('[type=submit]'));
 }, true);
+let cliVoltarLote = false;
+function aplicarPrazoPadrao(forcar) {
+  const k = clientesLista().find(x => String(x.id) === String(corteForm.clienteId));
+  if (forcar) corteForm.prazoManual = false;
+  if (!corteForm.prazoManual) corteForm.prazo = k?.prazoDias ? somaDias(corteForm.data || todayLocal(), k.prazoDias) : (forcar ? '' : corteForm.prazo);
+}
+async function loteEntrega(id, data) {
+  const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
+  if (data) { const r = resumoCorte(c), pct = pctCorte(c, r);
+    if (!confirmar(`Marcar o lote ${c.numero} (OP ${c.op}${nomeCliente(c) ? ', ' + nomeCliente(c) : ''}) como entregue hoje?${r.fin && pct < 100 ? `\n\nAtenção: só ${pct}% está pronto na operação final.` : ''}`)) return; }
+  try { await window.GUT_API.cliente('lote', { id: String(id), entregue: data || '' }); closeModal(); await loadData(); toast(data ? `Lote ${c.numero} entregue.` : 'Entrega desfeita: o lote voltou para em aberto.'); }
+  catch (e) { toast('Não foi possível gravar: ' + (e.message || String(e))); }
+}
 function corteAcao(name, el) {
   switch (name) {
+    case 'lote-entregar': loteEntrega(el.dataset.id, todayLocal()); return true;
+    case 'lote-desentregar': loteEntrega(el.dataset.id, ''); return true;
+    case 'cli-novo': cliVoltarLote = false; clienteModal(null); return true;
+    case 'cli-editar': clienteModal(clientesLista().find(k => String(k.id) === String(el.dataset.id))); return true;
+    case 'cli-ver-lotes': loteCli = el.dataset.id; corteFiltro = 'todos'; sub.corte = 'lotes'; render(); return true;
+    case 'cli-novo-lote': corteForm.clienteId = el.dataset.id; aplicarPrazoPadrao(true); sub.corte = 'lotes'; render(); setTimeout(() => { $('#cOp')?.focus(); $('#corteForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 0); return true;
+    case 'cli-excluir': (async () => { const k = clientesLista().find(x => String(x.id) === String(el.dataset.id)); if (!k || !confirmar(`Excluir o cliente ${k.nome}?\n\nSe ele já tem lotes, fica só desativado e os lotes continuam com o nome dele.`)) return;
+      try { const r = await window.GUT_API.cliente('excluir', { id: k.id }); await loadData(); toast(r?.acao === 'inativado' ? 'Cliente desativado (tem lotes no histórico).' : 'Cliente excluído.'); } catch (e) { toast('Não foi possível excluir: ' + (e.message || String(e))); } })(); return true;
     case 'corte-ver': corteDetalhe(el.dataset.id); return true;
     case 'corte-imprimir': corteImprimir(el.dataset.id); return true;
     case 'corte-editar': corteEditar(el.dataset.id); return true;
@@ -2281,7 +2393,7 @@ function corteAcao(name, el) {
     }
     case 'cfg-grade-toggle': (async () => { try { await window.GUT_API.corte('config', { corteGrade: el.checked }); corteForm.cores = []; corteForm.tams = []; await loadData(); toast(el.checked ? 'Corte com cor e grade liberado.' : 'Corte com cor e grade desligado. O corte volta a ser simples.'); } catch (e) { toast('Não foi possível alterar: ' + (e.message || String(e))); } })(); return true;
     case 'cfg-corte-toggle': el.dataset.on = el.checked ? '1' : '0';
-    case 'cfg-corte': (async () => { try { await window.GUT_API.corte('config', { usaCorte: el.dataset.on === '1' }); await loadData(); toast(el.dataset.on === '1' ? 'Corte ligado. O menu “Corte e lotes” e o bipe no apontamento já estão disponíveis.' : 'Corte desligado.'); } catch (e) { toast('Não foi possível alterar: ' + (e.message || String(e))); } })(); return true;
+    case 'cfg-corte': (async () => { try { await window.GUT_API.corte('config', { usaCorte: el.dataset.on === '1' }); await loadData(); toast(el.dataset.on === '1' ? 'Lotes ligados. O menu “Lotes recebidos” e o bipe no apontamento já estão disponíveis.' : 'Lotes desligados.'); } catch (e) { toast('Não foi possível alterar: ' + (e.message || String(e))); } })(); return true;
   }
   return false;
 }
