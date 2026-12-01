@@ -9,7 +9,7 @@ const SUBS = {
  produtos:[['produtos','Produtos'],['operacoes','Operações'],['tempos','Tempos por produto'],['defeitos','Defeitos de qualidade']],
  estrutura:[['setores','Setores e grupos'],['maquinas','Máquinas'],['funcoes','Funções']],
  niveis:[['tempos','Por funcionário'],['niveis','Níveis']],
- corte:[['lotes','Lotes'],['clientes','Clientes']]
+ corte:[['lotes','Lotes'],['clientes','Clientes'],['faturamento','Faturamento']]
 };
 const sub = {corte:'lotes',acessos:'usuarios',bonificacao:'mes',produtos:'produtos',lancamentos:'novo',estrutura:'setores',niveis:'tempos'};
 const $ = s => document.querySelector(s);
@@ -1880,6 +1880,26 @@ function resumoCorte(c) {
   if (status === 'excesso' && opFin && opFin.feito >= c.quantidade) rotulo = 'Finalizado com excesso';
   return { ops, fin, prontas, status, rotulo, aberto: !(opFin && opFin.feito >= c.quantidade) };
 }
+/* ---------- faturamento: cada operação vale a fração do tempo dela no produto ---------- */
+const tempoRota = prod => routeOf(prod).reduce((s, r) => s + Number(r.tempo || 0), 0);
+const pesoOp = (prod, r) => { const t = tempoRota(prod); return t && r.ativo !== false ? Number(r.tempo || 0) / t : 0; };
+const valorOp = (c, r) => Number(c.valorPeca || 0) * pesoOp(c.produto, r);
+function fatLote(c, r) {
+  const v = Number(c.valorPeca || 0); r = r || resumoCorte(c);
+  if (!v) return { valor: 0, total: 0, fat: 0, pct: 0 };
+  const fat = r.ops.reduce((s, o) => s + Math.min(o.feito, c.quantidade) * valorOp(c, o.r), 0), total = v * c.quantidade;
+  return { valor: v, total, fat, pct: total ? Math.min(100, Math.round(fat * 100 / total)) : 0 };
+}
+function fatMovs() { // cada baixa apontada com a data e o valor que gerou
+  const lanc = new Map((data.lancamentos || []).map(l => [String(l.id), l])), idx = volumeIndex(), out = [];
+  (data.loteMov || []).forEach(m => {
+    const l = lanc.get(String(m.l)), it = idx.get(String(m.v)); if (!l || !it || !it.c.valorPeca) return;
+    const rot = byId('roteiro', l.roteiro); if (!rot) return;
+    const valor = Number(m.q || 0) * valorOp(it.c, rot); if (!valor) return;
+    out.push({ data: String(l.data).slice(0, 10), c: it.c, rot, q: Number(m.q || 0), valor });
+  });
+  return out;
+}
 function proximoLote(dataStr) {
   const d = (dataStr || todayLocal()).slice(0, 10), mm = d.slice(5, 7), yy = d.slice(2, 4);
   const seq = cortesLista().filter(c => String(c.data).slice(0, 7) === d.slice(0, 7))
@@ -1984,7 +2004,8 @@ function clienteStats(k) {
   const atras = abertos.filter(c => c.prazo && difDias(c.prazo, hoje) < 0 && !(resumoCorte(c).fin && pctCorte(c, resumoCorte(c)) >= 100)).length;
   const ent = ls.filter(c => c.entregue && c.prazo), noPrazo = ent.filter(c => difDias(c.entregue, c.prazo) <= 0).length;
   const prox = abertos.filter(c => c.prazo).sort((a, b) => String(a.prazo).localeCompare(String(b.prazo)))[0];
-  return { total: ls.length, abertos: abertos.length, emAberto, atras, semana: Math.round(rec4 / 4), pontual: ent.length ? Math.round(noPrazo * 100 / ent.length) : null, prox };
+  const aFaturar = abertos.reduce((s, c) => { const f = fatLote(c); return s + Math.max(0, f.total - f.fat); }, 0);
+  return { aFaturar, total: ls.length, abertos: abertos.length, emAberto, atras, semana: Math.round(rec4 / 4), pontual: ent.length ? Math.round(noPrazo * 100 / ent.length) : null, prox };
 }
 function clienteModal(k) {
   const v = x => esc(k?.[x] ?? '');
@@ -2006,6 +2027,28 @@ function clienteModal(k) {
    <div class="field full"><label for="ckObs">Observações</label><textarea class="input" id="ckObs" name="observacoes" rows="2" maxlength="500" placeholder="Ex.: exige revisão 100%, retira na sexta">${v('observacoes')}</textarea></div></div></fieldset>`,
   k ? 'Salvar cliente' : 'Cadastrar cliente', 'corte_cliente', 'modal-wide');
 }
+let fatMes = '';
+function faturamentoAba() {
+  if (!fatMes) fatMes = todayLocal().slice(0, 7);
+  const movs = fatMovs(), mes = movs.filter(m => m.data.slice(0, 7) === fatMes), tot = mes.reduce((s, m) => s + m.valor, 0);
+  const abertos = cortesLista().filter(c => !c.entregue), semValor = abertos.filter(c => !c.valorPeca);
+  const aFat = abertos.reduce((s, c) => { const f = fatLote(c); return s + Math.max(0, f.total - f.fat); }, 0);
+  const agrupa = key => { const m = new Map(); mes.forEach(x => { const k = key(x); const o = m.get(k) || { valor: 0, q: 0, pecas: 0 }; o.valor += x.valor; o.pecas += x.valor / Number(x.c.valorPeca || 1); m.set(k, o); }); return [...m.entries()].sort((a, b) => b[1].valor - a[1].valor); };
+  const porCli = agrupa(x => nomeCliente(x.c) || 'Sem cliente'), porProd = agrupa(x => byId('produtos', x.c.produto)?.nome || '—');
+  const dias = agrupa(x => x.data).sort((a, b) => a[0].localeCompare(b[0])), maxDia = Math.max(1, ...dias.map(d => d[1].valor));
+  const [y, mm] = fatMes.split('-').map(Number), diasUteis = (() => { let n = 0; for (let d = 1; d <= new Date(y, mm, 0).getDate(); d++) { const w = new Date(y, mm - 1, d).getDay(); if (w && w < 6) n++; } return n; })();
+  const tabela = (tit, rows, col) => `<section class="card fat-card"><h3 class="card-title">${tit}</h3>${rows.length ? `<div class="table-wrap"><table class="table fat-table"><thead><tr><th>${col}</th><th class="num">Peças prontas*</th><th class="num">Faturado</th><th class="num">%</th></tr></thead><tbody>${rows.map(([k, o]) => `<tr><td>${esc(k)}</td><td class="num">${fNum(Math.round(o.pecas))}</td><td class="num"><b>${brl(o.valor)}</b></td><td class="num">${tot ? Math.round(o.valor * 100 / tot) : 0}%</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted-small">Nada faturado neste mês.</p>'}</section>`;
+  return `<div class="acc-bar"><label class="acc-emp-pick"><span>Mês</span><input class="input" type="month" id="fatMes" value="${esc(fatMes)}"></label>
+    <span class="muted-small">Cada operação apontada no lote vale a fração do tempo dela no produto. Ex.: operação com 25% do tempo de uma peça de R$ 10,00 fatura R$ 2,50 por peça.</span></div>
+   <div class="lote-kpis">
+    <div class="kpi"><span class="kpi-label">Faturado no mês</span><div class="kpi-value kpi-money">${brl(tot)}</div><span class="kpi-sub">${fNum(new Set(mes.map(m => m.c.id)).size)} lote(s) trabalhados</span></div>
+    <div class="kpi"><span class="kpi-label">Média por dia útil</span><div class="kpi-value kpi-money">${brl(dias.length ? tot / dias.length : 0)}</div><span class="kpi-sub">${dias.length} dia(s) com produção · ${diasUteis} úteis no mês</span></div>
+    <div class="kpi"><span class="kpi-label">A faturar em aberto</span><div class="kpi-value kpi-money">${brl(aFat)}</div><span class="kpi-sub">${fNum(abertos.length)} lote(s) não entregues</span></div>
+    <div class="kpi ${semValor.length ? 'kpi-warn' : ''}"><span class="kpi-label">Lotes sem valor</span><div class="kpi-value">${fNum(semValor.length)}</div><span class="kpi-sub">${semValor.length ? 'informe o valor para entrar no faturamento' : 'todos os lotes em aberto têm valor'}</span></div></div>
+   ${dias.length ? `<section class="card fat-card"><h3 class="card-title">Faturamento por dia</h3><div class="fat-dias">${dias.map(([d, o]) => `<div class="fat-dia" title="${esc(fDate(d))}: ${esc(brl(o.valor))}"><span class="fat-bar" style="height:${Math.max(4, Math.round(o.valor * 100 / maxDia))}%"></span><small>${esc(d.slice(8, 10))}</small></div>`).join('')}</div></section>` : ''}
+   <div class="fat-grid">${tabela('Por cliente', porCli, 'Cliente')}${tabela('Por produto', porProd, 'Produto')}</div>
+   <p class="muted-small">* Peças prontas equivalentes: o faturado dividido pelo valor da peça. Só entram apontamentos vinculados a um lote (bipe ou OP digitada) e lotes com valor informado.</p>`;
+}
 function clientesAba() {
   const ks = clientesAtivos();
   const cards = ks.map(k => {
@@ -2016,7 +2059,7 @@ function clientesAba() {
      <dl class="acc-facts cli-facts">
       <div><dt>Prazo padrão</dt><dd>${k.prazoDias ? `<b>${k.prazoDias}</b> dias` : '<span class="acc-vazio">—</span>'}</dd></div>
       <div><dt>Por semana</dt><dd>${k.pecasSemana ? `combinado <b>${fNum(k.pecasSemana)}</b><br>` : ''}mandou <b>${fNum(st.semana)}</b>${cap != null ? ` <small class="${cap < 80 ? 'warn-text' : ''}">(${cap}%)</small>` : ''}<br><small class="muted-small">média das últimas 4 semanas</small></dd></div>
-      <div><dt>Em aberto</dt><dd><b>${fNum(st.abertos)}</b> lote(s)<br>${fNum(st.emAberto)} peças a fazer${k.valorPeca && st.emAberto ? `<br><small class="muted-small">≈ ${brl(st.emAberto * Number(k.valorPeca))} a faturar</small>` : ''}</dd></div>
+      <div><dt>Em aberto</dt><dd><b>${fNum(st.abertos)}</b> lote(s)<br>${fNum(st.emAberto)} peças a fazer${st.aFaturar ? `<br><small class="muted-small">${brl(st.aFaturar)} a faturar</small>` : ''}</dd></div>
       <div><dt>Entregas</dt><dd>${st.prox ? `próxima <b>${fDate(st.prox.prazo)}</b><br>` : ''}${st.pontual != null ? `${st.pontual}% no prazo` : '<span class="acc-vazio">nenhuma entregue</span>'}</dd></div></dl>
      <div class="acc-actions">${canEdit() ? `<button class="btn btn-sm btn-primary" data-action="cli-novo-lote" data-id="${esc(k.id)}">＋ Receber lote</button><button class="btn btn-sm" data-action="cli-editar" data-id="${esc(k.id)}">Editar</button>` : ''}<button class="btn btn-sm" data-action="cli-ver-lotes" data-id="${esc(k.id)}">Ver lotes (${st.total})</button>${canEdit() ? `<button class="btn btn-sm btn-danger-soft" data-action="cli-excluir" data-id="${esc(k.id)}">Excluir</button>` : ''}</div></article>`;
   }).join('');
@@ -2029,6 +2072,7 @@ function cortePagina() {
   if (!corteForm.data) corteForm.data = todayLocal();
   const cab = title('Lotes recebidos', 'Cortes que os clientes mandam para costurar: prazo de entrega, % pronto e etiqueta para bipar no apontamento.') + subtabs();
   if (sub.corte === 'clientes') return cab + clientesAba();
+  if (sub.corte === 'faturamento') return cab + faturamentoAba();
   const prods = cadAtivos(data.produtos), kcli = clientesLista().find(k => String(k.id) === String(corteForm.clienteId));
   const opIgual = corteForm.op ? cortesLista().filter(c => String(c.op).trim().toUpperCase() === String(corteForm.op).trim().toUpperCase()) : [];
   const novo = !canEdit() ? '' : `<section class="card corte-novo">
@@ -2041,8 +2085,9 @@ function cortePagina() {
      <div class="field"><label for="cTotal">Peças recebidas</label><input class="input" type="number" min="1" step="1" inputmode="numeric" id="cTotal" name="total" value="${esc(corteForm.total)}" placeholder="0" required></div>
      <div class="field"><label for="cData">Recebido em</label><input class="input" type="date" id="cData" name="data" value="${esc(corteForm.data)}" required></div>
      <div class="field"><label for="cPrazo">Prazo de entrega</label><input class="input" type="date" id="cPrazo" name="prazo" value="${esc(corteForm.prazo || '')}" min="${esc(corteForm.data)}"><small class="muted-small">${kcli?.prazoDias ? `Padrão do cliente: ${kcli.prazoDias} dias${corteForm.prazo ? ` · ${difDias(corteForm.prazo, corteForm.data)} dias a partir do recebimento` : ''}` : corteForm.prazo ? `${difDias(corteForm.prazo, corteForm.data)} dias a partir do recebimento` : 'Data combinada com o cliente.'}</small></div>
+     <div class="field"><label for="cValor">Valor por peça</label><div class="input-suf pre"><span>R$</span><input class="input" id="cValor" name="valorPeca" inputmode="decimal" value="${esc(corteForm.valor || '')}" placeholder="0,00" autocomplete="off"></div><small class="muted-small" id="cValorTot">${valorTxt()}</small></div>
      <div class="field"><label for="cNota">Nota fiscal / romaneio <span class="muted-small">(opcional)</span></label><input class="input" id="cNota" name="nota" value="${esc(corteForm.nota || '')}" autocomplete="off"></div>
-     <div class="field full"><label for="cObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="cObs" name="observacao" value="${esc(corteForm.obs || '')}" autocomplete="off"></div>
+     <div class="field"><label for="cObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="cObs" name="observacao" value="${esc(corteForm.obs || '')}" autocomplete="off"></div>
     </div>
     ${opIgual.length ? `<p class="corte-aviso">A OP <b>${esc(corteForm.op)}</b> já tem ${opIgual.length} lote(s): ${opIgual.map(c => `lote ${esc(c.numero)} (${fNum(c.quantidade)} pç)`).join(', ')}. Se for o mesmo lote, use <b>Editar</b> em vez de lançar de novo.</p>` : ''}
     <div class="corte-actions"><button type="submit" class="btn btn-primary">Receber lote e gerar etiqueta</button></div>
@@ -2058,16 +2103,17 @@ function cortePagina() {
   const kpi = `<div class="lote-kpis">
     <div class="kpi"><span class="kpi-label">Lotes em aberto</span><div class="kpi-value">${fNum(ab.length)}</div><span class="kpi-sub">${fNum(ab.reduce((s, x) => s + Number(x.c.quantidade || 0), 0))} peças recebidas</span></div>
     <div class="kpi"><span class="kpi-label">Peças a fazer</span><div class="kpi-value">${fNum(ab.reduce((s, x) => s + Math.max(0, x.c.quantidade - (x.r.prontas || 0)), 0))}</div><span class="kpi-sub">até a operação final</span></div>
+    <div class="kpi"><span class="kpi-label">Faturado no mês</span><div class="kpi-value kpi-money">${brl(fatMovs().filter(m => m.data.slice(0, 7) === hoje.slice(0, 7) && (!loteCli || String(m.c.clienteId) === String(loteCli))).reduce((s, m) => s + m.valor, 0))}</div><span class="kpi-sub">${brl(ab.reduce((s, x) => { const f = fatLote(x.c, x.r); return s + Math.max(0, f.total - f.fat); }, 0))} a faturar em aberto</span></div>
     <div class="kpi ${ab.some(x => x.p.cls === 'atr') ? 'kpi-bad' : ''}"><span class="kpi-label">Atrasados</span><div class="kpi-value">${fNum(ab.filter(x => x.p.cls === 'atr').length)}</div><span class="kpi-sub">passaram do prazo</span></div>
     <div class="kpi"><span class="kpi-label">Entregas em 7 dias</span><div class="kpi-value">${fNum(ab.filter(x => x.c.prazo && difDias(x.c.prazo, hoje) >= 0 && difDias(x.c.prazo, hoje) <= 7).length)}</div><span class="kpi-sub">${fNum(ab.filter(x => x.r.fin && x.pct >= 100).length)} pronto(s) para entregar</span></div></div>`;
   const lista = `<section class="card"><div class="section-head"><div><h3 class="section-title">Lotes</h3><p class="section-sub">% pronto = peças que já passaram pela operação final do roteiro (ex.: embalagem). Em aberto até você marcar como entregue.</p></div>
     <div class="lote-tools"><div class="seg">${[['abertos', 'Em aberto'], ['atrasados', 'Atrasados'], ['prontos', 'Prontos'], ['fechados', 'Entregues'], ['todos', 'Todos']].map(([k, l]) => `<button type="button" class="seg-btn${corteFiltro === k ? ' on' : ''}" data-action="corte-filtro" data-k="${k}">${l} <small>${base.filter(x => passa(x, k)).length}</small></button>`).join('')}</div>
     ${clientesAtivos().length ? `<select class="select lote-cli" id="loteCli" aria-label="Filtrar por cliente"><option value="">Todos os clientes</option>${clientesLista().map(k => `<option value="${esc(k.id)}" ${String(k.id) === String(loteCli) ? 'selected' : ''}>${esc(k.nome)}</option>`).join('')}</select>` : ''}
     <input class="input lote-busca" id="loteBusca" type="search" placeholder="Buscar OP, cliente, lote ou nota" value="${esc(corteBusca)}"></div></div>
-   <div class="table-wrap"><table class="table table-cards lote-table"><thead><tr><th>OP / lote</th><th>Cliente</th><th>Produto</th><th>Peças</th><th>Pronto</th><th>Entrega</th><th></th></tr></thead><tbody>
+   <div class="table-wrap"><table class="table table-cards lote-table"><thead><tr><th>OP / lote</th><th>Cliente</th><th>Produto</th><th>Peças</th><th>Pronto / faturado</th><th>Entrega</th><th></th></tr></thead><tbody>
    ${linhas.length ? linhas.map(({ c, r, p, pct }) => `<tr class="${p.cls === 'atr' ? 'row-atr' : ''}">${td('OP / lote', `<button type="button" class="lote-num" data-action="corte-ver" data-id="${esc(c.id)}">${esc(c.op)}</button><small class="cell-sub">lote ${esc(c.numero)}${c.nota ? ' · ' + (/^\s*(nf|romaneio|rom)/i.test(c.nota) ? '' : 'NF ') + esc(c.nota) : ''}</small>`, 'strong card-title')}${td('Cliente', nomeCliente(c) ? esc(nomeCliente(c)) : '<span class="muted-small">—</span>')}${td('Produto', esc(byId('produtos', c.produto)?.nome || '—'))}
       ${td('Peças', `<b>${fNum(c.quantidade)}</b><small class="cell-sub">recebido ${esc(fDate(c.data))}</small>`)}
-      ${td('Pronto', r.fin ? `<div class="lote-prog"><span class="bar"><i class="${r.status}" style="width:${pct}%"></i></span><small><b>${pct}%</b> · ${fNum(r.prontas)} de ${fNum(c.quantidade)}</small></div>` : '<small class="muted-small">Produto sem operação final</small>')}
+      ${td('Pronto / faturado', (r.fin ? `<div class="lote-prog"><span class="bar"><i class="${r.status}" style="width:${pct}%"></i></span><small><b>${pct}%</b> pronto · ${fNum(r.prontas)} de ${fNum(c.quantidade)}</small></div>` : '<small class="muted-small">Produto sem operação final</small>') + (() => { const f = fatLote(c, r); return f.valor ? `<small class="cell-sub lote-fat"><b>${brl(f.fat)}</b> de ${brl(f.total)} faturado</small>` : (canEdit() ? `<button type="button" class="text-btn cell-sub" data-action="corte-editar" data-id="${esc(c.id)}">informar valor por peça</button>` : ''); })())}
       ${td('Entrega', `<span class="prazo-st ${p.cls}">${esc(p.txt)}</span>${p.sub ? `<small class="cell-sub">${esc(p.sub)}</small>` : ''}`)}
       ${td('Ações', `<span class="lanc-actions"><button type="button" class="text-btn" data-action="corte-ver" data-id="${esc(c.id)}">Ver</button><button type="button" class="text-btn" data-action="corte-imprimir" data-id="${esc(c.id)}">Etiqueta</button>${canEdit() && !c.entregue ? `<button type="button" class="text-btn" data-action="lote-entregar" data-id="${esc(c.id)}">Entregar</button>` : ''}</span>`)}</tr>`).join('') : `<tr><td colspan="7" class="empty-row">${cortesLista().length ? 'Nenhum lote neste filtro.' : 'Nenhum lote recebido ainda.'}</td></tr>`}
    </tbody></table></div></section>`;
@@ -2081,13 +2127,14 @@ function corteDetalhe(id) {
       const pct = Math.min(100, o.feito * 100 / c.quantidade), st = o.excesso > 0 || o.volExcedido ? 'excesso' : o.feito >= c.quantidade ? 'ok' : o.feito > 0 ? 'andamento' : 'novo';
       return `<div class="baixa-op${o.r.final ? ' final' : ''}"><div class="baixa-op-top"><b>${esc(o.r.etapa || '')}. ${esc(byId('processos', o.r.processo)?.nome || 'Operação')}</b>${o.r.final ? '<span class="final-flag">FINAL</span>' : ''}${o.r.ativo === false ? '<span class="muted-small">fora do roteiro</span>' : ''}
         <span class="baixa-num">${fNum(o.feito)} / ${fNum(c.quantidade)}</span></div>
+        ${c.valorPeca && o.r.ativo !== false ? `<small class="baixa-val">${(Math.round(pesoOp(c.produto, o.r) * 1000) / 10).toLocaleString('pt-BR')}% do tempo · ${brl(valorOp(c, o.r))}/peça · faturado <b>${brl(Math.min(o.feito, c.quantidade) * valorOp(c, o.r))}</b></small>` : ''}
         <span class="bar"><i class="${st}" style="width:${pct}%"></i></span>
         <small class="baixa-msg ${st}">${o.excesso > 0 ? `${fNum(o.excesso)} peça(s) a mais que o cortado` : o.volExcedido ? 'Algum volume passou da quantidade da etiqueta' : o.falta > 0 ? (o.feito ? `${Math.round(o.feito * 100 / c.quantidade)}% · faltam ${fNum(o.falta)}` : 'não iniciada') : 'completa'}</small></div>`;
     }).join('')}</div>` : '<p class="muted-small">O produto não tem operações no roteiro.</p>';
   const mat = `<div class="table-wrap"><table class="table vol-matriz"><thead><tr><th>Volume</th><th>Peças</th>${rota.map(o => `<th title="${esc(byId('processos', o.processo)?.nome || '')}">${esc(o.etapa || '')}${o.final ? '★' : ''}</th>`).join('')}</tr></thead><tbody>
     ${(c.volumes || []).map(v => `<tr><td><b>V${v.numero}</b>${volItem(c, v) ? ` <span class="vm-desc">${esc(volDesc(c, v))}</span>` : ''} <small class="muted-small">${esc(v.codigo)}</small></td><td>${fNum(v.quantidade)}</td>${rota.map(o => { const f = feitoVolRot(v.id, o.id); const st = f > v.quantidade ? 'excesso' : f >= v.quantidade ? 'ok' : f > 0 ? 'andamento' : 'novo'; return `<td class="vm ${st}">${f ? fNum(f) : '·'}</td>`; }).join('')}</tr>`).join('')}
     </tbody></table></div><p class="muted-small vm-leg"><span class="vm ok">completo</span> <span class="vm andamento">parcial</span> <span class="vm excesso">passou</span> · ★ operação final · as colunas são as etapas do roteiro</p>`;
-  const body = `<div class="lote-head"><div><span class="muted-small">OP</span><b class="lote-big">${esc(c.op)}</b></div><div><span class="muted-small">Cliente</span><b>${esc(nomeCliente(c) || '—')}</b></div><div><span class="muted-small">Produto</span><b>${esc(byId('produtos', c.produto)?.nome || '—')}</b></div><div><span class="muted-small">Peças</span><b>${fNum(c.quantidade)}</b></div><div><span class="muted-small">Pronto</span><b>${r.fin ? pctCorte(c, r) + '%' : '—'}</b></div><div><span class="muted-small">Entrega</span><span class="prazo-st ${prazoInfo(c, r).cls}">${esc(prazoInfo(c, r).txt)}</span></div></div>
+  const body = `<div class="lote-head"><div><span class="muted-small">OP</span><b class="lote-big">${esc(c.op)}</b></div><div><span class="muted-small">Cliente</span><b>${esc(nomeCliente(c) || '—')}</b></div><div><span class="muted-small">Produto</span><b>${esc(byId('produtos', c.produto)?.nome || '—')}</b></div><div><span class="muted-small">Peças</span><b>${fNum(c.quantidade)}</b></div><div><span class="muted-small">Pronto</span><b>${r.fin ? pctCorte(c, r) + '%' : '—'}</b></div><div><span class="muted-small">Faturado</span><b>${c.valorPeca ? brl(fatLote(c, r).fat) : '—'}</b>${c.valorPeca ? `<small class="muted-small">de ${brl(fatLote(c, r).total)} · ${brl(c.valorPeca)}/pç</small>` : ''}</div><div><span class="muted-small">Entrega</span><span class="prazo-st ${prazoInfo(c, r).cls}">${esc(prazoInfo(c, r).txt)}</span></div></div>
     <p class="muted-small lote-meta">Recebido em ${fDate(c.data)}${c.prazo ? ' · prazo ' + fDate(c.prazo) : ''}${c.nota ? ' · NF/romaneio ' + esc(c.nota) : ''}${c.entregue ? ' · entregue em ' + fDate(c.entregue) : ''}${c.observacao ? ' · ' + esc(c.observacao) : ''}</p>
     <h4 class="baixa-tit">Andamento por operação</h4>${opsHtml}${gradeBaixa(c)}${corteUnico(c) ? '' : `<h4 class="baixa-tit">Por volume</h4>${mat}`}
     <div class="lote-foot"><button type="button" class="btn" data-action="corte-imprimir" data-id="${esc(c.id)}">🖨 Imprimir etiqueta</button>${canEdit() ? `${c.entregue ? `<button type="button" class="btn" data-action="lote-desentregar" data-id="${esc(c.id)}">Desfazer entrega</button>` : `<button type="button" class="btn btn-primary" data-action="lote-entregar" data-id="${esc(c.id)}">✓ Marcar como entregue</button>`}<button type="button" class="btn" data-action="corte-editar" data-id="${esc(c.id)}">Editar lote</button><button type="button" class="btn danger-outline" data-action="corte-excluir" data-id="${esc(c.id)}">Excluir lote</button>` : ''}</div>`;
@@ -2116,6 +2163,7 @@ function corteEditar(id) {
     <div class="field"><label for="ceCli">Cliente</label><select class="select" id="ceCli" name="clienteId"><option value="">Sem cliente</option>${clientesLista().filter(k => k.ativo !== false || String(k.id) === String(c.clienteId)).map(k => `<option value="${esc(k.id)}" ${String(k.id) === String(c.clienteId) ? 'selected' : ''}>${esc(k.nome)}</option>`).join('')}</select></div>
     <div class="field"><label for="cePrazo">Prazo de entrega</label><input class="input" type="date" id="cePrazo" name="prazo" value="${esc(String(c.prazo || '').slice(0, 10))}"></div>
     <div class="field"><label for="ceNota">Nota fiscal / romaneio</label><input class="input" id="ceNota" name="nota" value="${esc(c.nota || '')}"></div>
+    <div class="field"><label for="ceValor">Valor por peça</label><div class="input-suf pre"><span>R$</span><input class="input" id="ceValor" name="valorPeca" inputmode="decimal" value="${esc(moedaInput(c.valorPeca))}" placeholder="0,00"></div><small class="muted-small">Mudar o valor recalcula todo o faturamento deste lote.</small></div>
     <div class="field full"><label for="ceObs">Observação <span class="muted-small">(opcional)</span></label><input class="input" id="ceObs" name="observacao" value="${esc(c.observacao || '')}"></div>
     ${corteUnico(c) && (c.volumes || [])[0] ? `<div class="field"><label for="ceQ">Peças recebidas</label><input class="input" id="ceQ" type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(c.volumes[0].id)}" value="${esc(c.volumes[0].quantidade)}"><small class="muted-small">Não pode ficar abaixo do que já foi lançado em alguma operação.</small></div>` : `<div class="field full"><label>Peças por volume</label><div class="vol-chips">${(c.volumes || []).map(v => `<label class="vol-chip" title="${esc(volDesc(c, v))}"><span>V${v.numero}${volItem(c, v) ? ' · ' + esc(tamNome(volItem(c, v).tamanho)) : ''}</span><input type="number" min="1" step="1" inputmode="numeric" name="vol_${esc(v.id)}" value="${esc(v.quantidade)}"></label>`).join('')}</div>
     <small class="muted-small">Se mudar as quantidades, reimprima as etiquetas.</small></div>`}</div>`;
@@ -2152,11 +2200,13 @@ async function corteSubmit(form, type, button) {
       if (!prod) throw Error('Escolha o produto.');
       if (!(total > 0)) throw Error('Informe as peças recebidas.');
       if (prazo && prazo < form.data.value) throw Error('O prazo de entrega não pode ser antes do recebimento.');
+      const valorPeca = numBR(form.valorPeca.value);
+      if (form.valorPeca.value.trim() && !(valorPeca >= 0)) throw Error('Valor por peça inválido. Use, por exemplo, 10,50.');
       const igual = cortesLista().filter(c => String(c.op).trim().toUpperCase() === op.toUpperCase());
       if (igual.length && !confirmar(`A OP ${op} já tem lote lançado (${igual.map(c => 'lote ' + c.numero).join(', ')}). Lançar outro lote para a mesma OP?`)) return;
       if (button) { button.disabled = true; button.textContent = 'Gerando...'; }
-      const r = await window.GUT_API.corte('criar', { op, clienteId, prazo, nota: String(form.nota.value || '').trim(), produto: prod, data: form.data.value, observacao: String(form.observacao.value || '').trim(), volumes: [total] });
-      corteForm = { op: '', clienteId: '', produto: '', data: form.data.value, total: '', prazo: '', nota: '', porVol: '', vols: [], obs: '' };
+      const r = await window.GUT_API.corte('criar', { op, clienteId, prazo, valorPeca: Number.isFinite(valorPeca) ? String(valorPeca) : '', nota: String(form.nota.value || '').trim(), produto: prod, data: form.data.value, observacao: String(form.observacao.value || '').trim(), volumes: [total] });
+      corteForm = { op: '', clienteId: '', produto: '', data: form.data.value, total: '', prazo: '', nota: '', valor: '', porVol: '', vols: [], obs: '' };
       await loadData();
       toast(`Lote ${r?.numero} recebido: OP ${op}, ${fNum(r?.quantidade)} peças.`);
       if (r?.id && confirmar(`Lote ${r.numero} (OP ${op}) gerado. Imprimir a etiqueta agora?`)) corteImprimir(r.id);
@@ -2166,7 +2216,8 @@ async function corteSubmit(form, type, button) {
       if (vols.some(v => !(v.quantidade > 0))) throw Error('Cada volume precisa ter pelo menos 1 peça.');
       if (button) { button.disabled = true; button.textContent = 'Gravando...'; }
       await window.GUT_API.corte('editar', { id: fd.get('id'), op: fd.get('op'), observacao: fd.get('observacao'), volumes: vols });
-      await window.GUT_API.cliente('lote', { id: fd.get('id'), clienteId: fd.get('clienteId') || '', prazo: fd.get('prazo') || '', nota: fd.get('nota') || '' });
+      const vp = numBR(fd.get('valorPeca')); if (String(fd.get('valorPeca') || '').trim() && !(vp >= 0)) throw Error('Valor por peça inválido. Use, por exemplo, 10,50.');
+      await window.GUT_API.cliente('lote', { id: fd.get('id'), clienteId: fd.get('clienteId') || '', prazo: fd.get('prazo') || '', nota: fd.get('nota') || '', valorPeca: Number.isFinite(vp) ? String(vp) : '' });
       closeModal(); await loadData(); toast('Lote atualizado.');
     } else if (type === 'corte_cliente') {
       const fd = new FormData(form), g = k => String(fd.get(k) || '').trim();
@@ -2227,7 +2278,7 @@ function bipeBar() {
     const feito = entry.roteiro ? feitoVolRot(x.id, entry.roteiro) : 0, depois = feito + (Number(vols.length > 1 ? x.q : entry.realizado) || 0);
     const cabe = Math.max(0, it.v.quantidade - feito), un = corteUnico(it.c);
     const aviso = entry.roteiro && depois > it.v.quantidade ? `<small class="bipe-warn">${cabe ? `só cabem mais ${fNum(cabe)} nesta operação — não será aceito acima disso` : 'esta operação já está completa no lote'}</small>` :
-      entry.roteiro ? `<small class="bipe-info">${fNum(feito)} de ${fNum(it.v.quantidade)} já lançadas nesta operação · faltam ${fNum(cabe)}</small>` : '<small class="bipe-info">Escolha a operação para ver o saldo.</small>';
+      entry.roteiro ? `<small class="bipe-info">${fNum(feito)} de ${fNum(it.v.quantidade)} já lançadas nesta operação · faltam ${fNum(cabe)}${it.c.valorPeca && byId('roteiro', entry.roteiro) ? ` · vale ${brl(valorOp(it.c, byId('roteiro', entry.roteiro)))}/peça` : ''}</small>` : '<small class="bipe-info">Escolha a operação para ver o saldo.</small>';
     const r = resumoCorte(it.c), pct = pctCorte(it.c, r);
     return `<div class="bipe-chip${aviso.includes('bipe-warn') ? ' warn' : ''}"><div><b>OP ${esc(it.c.op)}${nomeCliente(it.c) ? ' · ' + esc(nomeCliente(it.c)) : ''}</b><small>Lote ${esc(un ? it.c.numero : subNum(it.c, it.v) + ' · V' + it.v.numero)} · ${fNum(it.v.quantidade)} peças${r.fin ? ` · ${pct}% pronto` : ''}${it.c.prazo && !it.c.entregue ? ` · entrega ${esc(fDate(it.c.prazo))}` : ''}</small>${aviso}</div>
       ${vols.length > 1 ? `<label>Peças <input type="number" min="0" step="1" inputmode="numeric" data-bipeq="${i}" value="${esc(x.q)}"></label>` : ''}
@@ -2315,7 +2366,7 @@ document.addEventListener('input', ev => {
   if (t.dataset?.bipeq != null) { const x = (entry.volumes || [])[+t.dataset.bipeq]; if (x) { x.q = t.value; bipeSomar(); if (typeof paintPreview === 'function') paintPreview(); } }
   if (t.dataset?.volq != null) { const vols = corteForm.vols.length ? corteForm.vols : dividirVolumes(corteForm.total, corteForm.porVol); vols[+t.dataset.volq] = t.value; corteForm.vols = vols; const h = document.querySelector('.vol-preview-head span'); if (h) { const s = vols.reduce((a, q) => a + (Number(q) || 0), 0); h.innerHTML = fNum(s) + ' peças' + (corteForm.total && s !== Number(corteForm.total) ? ` <em class="warn-text">(diferente das ${fNum(Number(corteForm.total))} cortadas)</em>` : ''); } }
   if (t.id === 'loteBusca') { corteBusca = t.value; const pos = t.selectionStart; render(); const n = $('#loteBusca'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { } } }
-  if (t.closest?.('#corteForm')) { const k = { cOp: 'op', cTotal: 'total', cObs: 'obs', cNota: 'nota' }[t.id]; if (k) corteForm[k] = t.value; }
+  if (t.closest?.('#corteForm')) { const k = { cOp: 'op', cTotal: 'total', cObs: 'obs', cNota: 'nota', cValor: 'valor' }[t.id]; if (k) corteForm[k] = t.value; if (t.id === 'cValor') corteForm.valorManual = !!t.value; if (t.id === 'cValor' || t.id === 'cTotal') { const e = $('#cValorTot'); if (e) e.textContent = valorTxt(); } }
   if (t.dataset?.gfolhas != null) corteForm.cores[+t.dataset.gfolhas].folhas = t.value;
   if (t.dataset?.griscos != null) corteForm.tams[+t.dataset.griscos].riscos = t.value;
   if (t.dataset?.gfolhas != null || t.dataset?.griscos != null || t.id === 'cPor') { if (t.id === 'cPor') corteForm.porVol = t.value; const gp = $('#gradePreview'); if (gp) gp.innerHTML = gradePreview(); }
@@ -2324,6 +2375,7 @@ document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.dataset?.bipeq != null) { const box = document.querySelector('.bipe-box'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = bipeBar(); try { box.replaceWith(tmp.firstElementChild); } catch (_) { } } return; }
   if (t.id === 'loteCli') { loteCli = t.value; render(); return; }
+  if (t.id === 'fatMes') { fatMes = t.value || todayLocal().slice(0, 7); render(); return; }
   if (!t.closest?.('#corteForm')) return;
   if (t.id === 'cCliSel') { if (t.value === '__novo') { t.value = corteForm.clienteId || ''; cliVoltarLote = true; clienteModal(null); return; } corteForm.clienteId = t.value; aplicarPrazoPadrao(true); render(); return; }
   if (t.id === 'cPrazo') { corteForm.prazo = t.value; corteForm.prazoManual = !!t.value; render(); return; }
@@ -2344,10 +2396,18 @@ document.addEventListener('submit', ev => {
   corteSubmit(f, 'corte_novo', f.querySelector('[type=submit]'));
 }, true);
 let cliVoltarLote = false;
+const numBR = x => { const t = String(x ?? '').trim(); if (!t) return NaN; return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); };
+const moedaInput = n => n == null || n === '' ? '' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+function valorTxt() {
+  const v = numBR(corteForm.valor), q = parseInt(corteForm.total, 10), k = clientesLista().find(x => String(x.id) === String(corteForm.clienteId));
+  if (!(v > 0)) return k ? 'Sem valor no cadastro do cliente. Informe para acompanhar o faturamento.' : 'O que o cliente paga por peça pronta.';
+  return q > 0 ? `Lote vale ${brl(v * q)}` + (corteForm.produto && !tempoRota(corteForm.produto) ? ' · o produto não tem tempos no roteiro' : '') : 'O que o cliente paga por peça pronta.';
+}
 function aplicarPrazoPadrao(forcar) {
   const k = clientesLista().find(x => String(x.id) === String(corteForm.clienteId));
   if (forcar) corteForm.prazoManual = false;
   if (!corteForm.prazoManual) corteForm.prazo = k?.prazoDias ? somaDias(corteForm.data || todayLocal(), k.prazoDias) : (forcar ? '' : corteForm.prazo);
+  if (forcar && !corteForm.valorManual) corteForm.valor = k?.valorPeca != null ? moedaInput(k.valorPeca) : '';
 }
 async function loteEntrega(id, data) {
   const c = cortesLista().find(x => String(x.id) === String(id)); if (!c) return;
