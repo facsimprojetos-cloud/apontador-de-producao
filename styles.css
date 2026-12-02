@@ -1457,3 +1457,7 @@ body:not(.usa-corte) .corte-only{display:none}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .fx-cli .nx-hrow{grid-template-columns:34px minmax(120px,1.2fr) minmax(0,1.6fr) max-content}
 .fx-cli .nx-hval{white-space:nowrap}
+.fx-now rect{fill:#0a1529;stroke:#2ee883;stroke-width:2}
+.fx-now text{fill:#ffffff;font-size:17px;font-weight:900}
+.fx-now .fx-now-p{fill:#7ff0b4;font-size:14px;letter-spacing:.5px}
+.fx-leg-n{font-style:normal;color:#8fa6c4;font-weight:700;margin-left:14px;font-size:.9em}

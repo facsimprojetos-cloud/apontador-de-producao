@@ -486,11 +486,11 @@ function fatMes(mes){
  const tempo=new Map(),tRota=p=>{if(!tempo.has(p))tempo.set(p,(data.roteiro||[]).filter(r=>r.produto===p&&r.ativo!==false).reduce((s,r)=>s+Number(r.tempo||0),0));return tempo.get(p)};
  const vol=new Map();(data.cortes||[]).forEach(c=>(c.volumes||[]).forEach(v=>vol.set(String(v.id),c)));
  const lanc=new Map((data.lancamentos||[]).map(l=>[String(l.id),l]));
- const porDia=new Map(),porCli=new Map();let semValor=0;
+ const porDia=new Map(),pcsDia=new Map(),porCli=new Map();let semValor=0;
  (data.loteMov||[]).forEach(m=>{const l=lanc.get(String(m.l)),c=vol.get(String(m.v));if(!l||!c)return;const d=String(l.data).slice(0,10);if(d.slice(0,7)!==mes)return;
   const r=byId('roteiro',l.roteiro),t=tRota(c.produto);if(!r||r.ativo===false)return;if(!Number(c.valorPeca)||!t){semValor+=Number(m.q||0);return;}
-  const v=Number(m.q||0)*Number(c.valorPeca)*Number(r.tempo||0)/t;porDia.set(d,(porDia.get(d)||0)+v);const k=c.cliente||'Sem cliente';porCli.set(k,(porCli.get(k)||0)+v);});
- return {porDia,porCli,semValor};
+  const v=Number(m.q||0)*Number(c.valorPeca)*Number(r.tempo||0)/t;porDia.set(d,(porDia.get(d)||0)+v);pcsDia.set(d,(pcsDia.get(d)||0)+Number(m.q||0)*Number(r.tempo||0)/t);const k=c.cliente||'Sem cliente';porCli.set(k,(porCli.get(k)||0)+v);});
+ return {porDia,pcsDia,porCli,semValor};
 }
 function breakEvenChart(o){
  const W=1000,H=360,L=104,R=34,T=34,B=44,N=o.dias.length,maxV=Math.max(1,o.despesa*1.18,o.fimProj*1.06,o.total*1.1);
@@ -502,9 +502,9 @@ function breakEvenChart(o){
  const folgas=o.dias.map((d,i)=>d.util?'':`<rect x="${(x(i)-(W-L-R)/Math.max(1,N-1)/2).toFixed(1)}" y="${T}" width="${((W-L-R)/Math.max(1,N-1)).toFixed(1)}" height="${H-T-B}" class="fx-folga"/>`).join('');
  const hoje=o.ate>=0&&o.corrente?`<line x1="${x(o.ate)}" x2="${x(o.ate)}" y1="${T}" y2="${H-B}" class="fx-hoje"/><text x="${x(o.ate)}" y="${T-10}" class="fx-hoje-t" text-anchor="middle">HOJE</text>`:'';
  let mark='';
- if(o.despesa&&o.cruza){const cx=x(o.cruza.i),cy=be,txt=(o.cruza.real?'EQUILÍBRIO DIA ':'PREVISÃO DIA ')+o.cruza.dia,w=txt.length*11+26,tx=Math.min(W-R-w/2,Math.max(L+w/2,cx)),ty=cy-30<T+6?cy+44:cy-22;
+ if(o.despesa&&o.cruza){const cx=x(o.cruza.i),cy=be,txt=(o.cruza.real?'EQUILÍBRIO DIA ':'PREVISÃO DIA ')+o.cruza.dia+(o.cruza.pecas?' · '+fmt(o.cruza.pecas)+' PÇ':''),w=txt.length*11+26,tx=Math.min(W-R-w/2,Math.max(L+w/2,cx)),ty=cy-30<T+6?cy+44:cy-22,_=0;
   mark=`<circle cx="${cx}" cy="${cy}" r="13" class="fx-be-halo ${o.cruza.real?'ok':'prev'}"/><circle cx="${cx}" cy="${cy}" r="7" class="fx-be-dot ${o.cruza.real?'ok':'prev'}"/><g class="fx-be-tag ${o.cruza.real?'ok':'prev'}"><rect x="${tx-w/2}" y="${ty-22}" width="${w}" height="30" rx="8"/><text x="${tx}" y="${ty-1}" text-anchor="middle">${txt}</text></g>`;}
- const ult=real.length?`<circle cx="${x(real.length-1)}" cy="${y(real[real.length-1])}" r="8" class="fx-dot"/>`:'';
+ const ult=real.length?`<circle cx="${x(real.length-1)}" cy="${y(real[real.length-1])}" r="8" class="fx-dot"/>`+(o.pcs?(()=>{const cx=x(real.length-1),cy=y(real[real.length-1]),t1=brlK(real[real.length-1]),t2=fmt(o.pcs)+' PEÇAS',w=Math.max(t1.length,t2.length)*10.5+24,dir=cx+w+34<W-R,lx=dir?cx+22:Math.min(W-R-w,Math.max(L,cx-w-14)),ly=Math.max(T+2,Math.min(H-B-56,dir?(be!=null&&Math.abs(cy-be)<70?Math.max(cy,be)+16:cy+16):be!=null&&Math.abs(cy-be)<120?Math.max(cy,be)+24:cy-(cy-T>80?66:-16)));return `<g class="fx-now"><rect x="${lx}" y="${ly}" width="${w}" height="50" rx="9"/><text x="${lx+w/2}" y="${ly+21}" text-anchor="middle">${t1}</text><text x="${lx+w/2}" y="${ly+41}" text-anchor="middle" class="fx-now-p">${t2}</text></g>`})():''):'';
  const passo=N>20?Math.ceil(N/16):1;
  return `<svg class="nx-svg fx-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Faturamento acumulado no mês e ponto de equilíbrio">
  <defs><linearGradient id="fxLine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#29d8f4"/><stop offset="1" stop-color="#2ee883"/></linearGradient>
@@ -514,7 +514,7 @@ function breakEvenChart(o){
  ${folgas}
  ${ticks.map(t=>`<line x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}" class="nx-grid"/><text x="${L-12}" y="${y(t)+5}" class="nx-axis" text-anchor="end">${brlK(t)}</text>`).join('')}
  ${areaR?`<g clip-path="url(#fxClip)"><rect x="${L}" y="${be!=null?be:H}" width="${W-L-R}" height="${H}" fill="url(#fxArea)"/>${be!=null?`<rect x="${L}" y="${T-10}" width="${W-L-R}" height="${Math.max(0,be-T+10)}" fill="url(#fxLucro)"/>`:''}</g>`:''}
- ${be!=null?`<line x1="${L}" x2="${W-R}" y1="${be}" y2="${be}" class="fx-be"/><text x="${L+10}" y="${be-10}" class="fx-be-t">PONTO DE EQUILÍBRIO · ${brl(o.despesa)}</text>`:''}
+ ${be!=null?`<line x1="${L}" x2="${W-R}" y1="${be}" y2="${be}" class="fx-be"/><text x="${L+10}" y="${o.cruza?be+30:be-10}" class="fx-be-t">PONTO DE EQUILÍBRIO · ${brl(o.despesa)}</text>`:''}
  ${proj?`<path d="${proj}" class="fx-proj"/>`:''}
  ${pathR?`<path d="${pathR}" class="fx-line"/>`:''}
  ${hoje}${ult}${mark}
@@ -529,34 +529,36 @@ async function editarDespesa(mes,atual){
 }
 function panelFaturamento(){
  const ref=filters.fim||nowDate(),mes=ref.slice(0,7),[Y,M]=mes.split('-').map(Number),N=new Date(Y,M,0).getDate(),hj=nowDate(),corrente=hj.slice(0,7)===mes;
- const {porDia,porCli,semValor}=fatMes(mes),desp=Number(((data.despesas||[]).find(d=>d.mes===mes)||{}).valor||0);
- const dias=Array.from({length:N},(_,i)=>{const d=`${mes}-${String(i+1).padStart(2,'0')}`;return {d,util:diaUtil(d),v:porDia.get(d)||0}});
+ const {porDia,pcsDia,porCli,semValor}=fatMes(mes),desp=Number(((data.despesas||[]).find(d=>d.mes===mes)||{}).valor||0);
+ const dias=Array.from({length:N},(_,i)=>{const d=`${mes}-${String(i+1).padStart(2,'0')}`;return {d,util:diaUtil(d),v:porDia.get(d)||0,p:pcsDia.get(d)||0}});
  const ate=corrente?Number(hj.slice(8,10))-1:hj<mes?-1:N-1;
- let s=0;const acum=dias.map(x=>s+=x.v),total=ate>=0?acum[ate]:0;
+ let s=0,sp=0;const acum=dias.map(x=>s+=x.v),pAcum=dias.map(x=>sp+=x.p),total=ate>=0?acum[ate]:0,pcs=ate>=0?pAcum[ate]:0,rsPc=pcs?total/pcs:0;
  const uteisTot=dias.filter(x=>x.util).length,uteisPass=dias.slice(0,ate+1).filter((x,i)=>x.util&&(i<ate||x.v>0)).length;
  const media=uteisPass?total/uteisPass:0,proj=[];let pv=total;
  if(corrente)dias.forEach((x,i)=>{if(i>ate){if(x.util)pv+=media;proj.push({i,v:pv});}});
  const fimProj=corrente?pv:total;
  let cruza=null;
  if(desp){const ir=acum.findIndex((v,i)=>i<=ate&&v>=desp);if(ir>=0)cruza={i:ir,dia:ir+1,real:true};else{const p=proj.find(p=>p.v>=desp);if(p)cruza={i:p.i,dia:p.i+1,real:false};}}
+ if(cruza){if(cruza.real){const i=cruza.i,ant=i?acum[i-1]:0,pAnt=i?pAcum[i-1]:0,dv=dias[i].v;cruza.pecas=Math.round(pAnt+(dv?(desp-ant)/dv*dias[i].p:0));}else cruza.pecas=rsPc?Math.round(desp/rsPc):0;}
+ const pcsBE=desp&&rsPc?Math.round(desp/rsPc):0;
  const metaDia=desp&&uteisTot?desp/uteisTot:0,pctBE=desp?total*100/desp:null,admin=data.perfil==='admin';
  const btn=admin?`<button type="button" class="fx-edit" data-tv-despesa="${mes}" data-v="${desp||''}">✎ ${desp?'ALTERAR DESPESA':'INFORMAR DESPESA'}</button>`:'';
  const k4=!desp?nk('calendar','PREVISÃO DO MÊS',brlK(fimProj),'cyan',uteisPass?`média ${brlK(media)}/dia útil`:'sem produção faturada'):
-  cruza?.real?nk('trophy','EQUILÍBRIO ATINGIDO','DIA '+cruza.dia,'green',corrente?`fecha o mês em ~${brlK(fimProj)}`:''):
-  cruza?nk('calendar','PREVISÃO DO EQUILÍBRIO','DIA '+cruza.dia,'yellow',`no ritmo de ${brlK(media)}/dia útil`):
+  cruza?.real?nk('trophy','EQUILÍBRIO ATINGIDO','DIA '+cruza.dia,'green',`com ${fmt(cruza.pecas)} peças produzidas`+(corrente?` · fecha em ~${brlK(fimProj)}`:'')):
+  cruza?nk('calendar','PREVISÃO DO EQUILÍBRIO','DIA '+cruza.dia,'yellow',`precisa de ~${fmt(cruza.pecas)} peças · ritmo ${brlK(media)}/dia`):
   nk('alert','NÃO ATINGE NO MÊS',brlK(fimProj),'red',corrente?`faltariam ${brlK(desp-fimProj)} no ritmo atual`:'faturamento abaixo da despesa');
  const kpis=`<section class="nx-kpis nx-kpis4">
-  ${nk('money','FATURADO NO MÊS',brlK(total),'cyan',desp?`${fmt(pctBE,0)}% do ponto de equilíbrio`:`${uteisPass} de ${uteisTot} dias úteis já trabalhados`)}
-  ${nk('meta','PONTO DE EQUILÍBRIO',desp?brlK(desp):'—','yellow',desp?`despesa fixa · ${brlK(metaDia)}/dia útil`:'informe a despesa fixa do mês')}
+  ${nk('money','FATURADO NO MÊS',brlK(total),'cyan',desp?`${fmt(pcs)} peças produzidas · ${fmt(pctBE,0)}% do equilíbrio`:`${uteisPass} de ${uteisTot} dias úteis já trabalhados`)}
+  ${nk('meta','PONTO DE EQUILÍBRIO',desp?brlK(desp):'—','yellow',desp?(pcsBE?`= ${fmt(pcsBE)} peças · ${brlK(metaDia)}/dia útil`:`despesa fixa · ${brlK(metaDia)}/dia útil`):'informe a despesa fixa do mês')}
   ${desp?(total>=desp?nk('trend','LUCRO ACIMA DA DESPESA',brlK(total-desp),'green','tudo que entra agora é resultado'):nk('scale','FALTA PARA O EQUILÍBRIO',brlK(desp-total),'red',uteisTot-uteisPass>0&&corrente?`${brlK((desp-total)/Math.max(1,uteisTot-uteisPass))}/dia útil restante`:'')):nk('scale','DIAS ÚTEIS',`${uteisPass}/${uteisTot}`,'cyan','trabalhados no mês')}
   ${k4}</section>`;
  if(!total&&!proj.length&&!desp)return kpis+box('money','FATURAMENTO × PONTO DE EQUILÍBRIO',MESES[M-1]+' '+Y,empty('Sem faturamento neste mês. O faturamento vem dos apontamentos bipados nos lotes que têm valor por peça.'+(admin?'<br><br>'+btn:'')));
- const leg=`<span class="fx-leg"><i class="fx-lg-r"></i>REALIZADO${corrente?'<i class="fx-lg-p"></i>PROJEÇÃO':''}${desp?'<i class="fx-lg-b"></i>DESPESA FIXA':''}</span>${btn}`;
+ const leg=`<span class="fx-leg"><i class="fx-lg-r"></i>REALIZADO${corrente?'<i class="fx-lg-p"></i>PROJEÇÃO':''}${desp?'<i class="fx-lg-b"></i>DESPESA FIXA':''}<em class="fx-leg-n">PEÇAS = PEÇAS COMPLETAS EQUIVALENTES</em></span>${btn}`;
  const maxD=Math.max(1,metaDia*1.25,...dias.map(x=>x.v)),diasAte=dias.slice(0,Math.max(0,ate)+1);
- const barras=`<div class="fx-bars">${diasAte.map((x,i)=>`<div class="fx-bar-c${x.util?'':' folga'}" title="${shortDate(x.d)}: ${brl(x.v)}"><span class="fx-bv">${x.v?brlK(x.v).replace('R$ ',''):''}</span><i class="fx-bar ${metaDia&&x.util?(x.v>=metaDia?'ok':'baixo'):''}" style="height:${Math.max(x.v?3:0,x.v/maxD*100)}%"></i><small>${i+1}</small></div>`).join('')}${metaDia?`<b class="fx-meta-line" style="bottom:calc(${metaDia/maxD*100}% * .82 + 22px)"><em>META/DIA ${brlK(metaDia)}</em></b>`:''}</div>`;
+ const barras=`<div class="fx-bars">${diasAte.map((x,i)=>`<div class="fx-bar-c${x.util?'':' folga'}" title="${shortDate(x.d)}: ${brl(x.v)} · ${fmt(x.p)} peças"><span class="fx-bv">${x.v?brlK(x.v).replace('R$ ',''):''}</span><i class="fx-bar ${metaDia&&x.util?(x.v>=metaDia?'ok':'baixo'):''}" style="height:${Math.max(x.v?3:0,x.v/maxD*100)}%"></i><small>${i+1}</small></div>`).join('')}${metaDia?`<b class="fx-meta-line" style="bottom:calc(${metaDia/maxD*100}% * .82 + 22px)"><em>META/DIA ${brlK(metaDia)}</em></b>`:''}</div>`;
  const cl=[...porCli.entries()].sort((a,b)=>b[1]-a[1]),mxC=Math.max(1,...cl.map(c=>c[1]));
  const clientes=cl.length?`<div class="nx-hbars fx-cli">${cl.slice(0,8).map(([n,v],i)=>`<div class="nx-hrow"><span class="nx-hn">${i+1}</span><b class="nx-hname" title="${escapeHtml(n)}">${escapeHtml(n)}</b><div class="nx-htrack"><i class="nx-hbar nx-green" style="width:${Math.max(3,v/mxC*100)}%"></i></div><span class="nx-hval">${brlK(v)}</span></div>`).join('')}</div>`:empty('Sem faturamento por cliente no mês.');
- return kpis+`<div class="fx-grid">${box('trend','FATURAMENTO ACUMULADO × PONTO DE EQUILÍBRIO',MESES[M-1]+' '+Y,`<div class="fx-chart-top">${leg}</div>`+breakEvenChart({dias,acum,ate,proj,despesa:desp,total,fimProj,cruza,corrente}),'fx-main')}
+ return kpis+`<div class="fx-grid">${box('trend','FATURAMENTO ACUMULADO × PONTO DE EQUILÍBRIO',MESES[M-1]+' '+Y,`<div class="fx-chart-top">${leg}</div>`+breakEvenChart({dias,acum,ate,proj,despesa:desp,total,fimProj,cruza,corrente,pcs}),'fx-main')}
   <div class="fx-row">${box('bars','FATURAMENTO POR DIA',metaDia?'META/DIA = DESPESA ÷ DIAS ÚTEIS':'',barras)}${box('users','FATURAMENTO POR CLIENTE',semValor?fmt(semValor)+' PÇ SEM VALOR':'',clientes)}</div></div>`;
 }
 function scrollBtnTxt(){return '↕ ROLAGEM '+(cfg.scroll[cfg.panel]?'LIGADA':'DESLIGADA')}
