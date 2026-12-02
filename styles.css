@@ -1461,3 +1461,7 @@ body:not(.usa-corte) .corte-only{display:none}
 .fx-now text{fill:#ffffff;font-size:17px;font-weight:900}
 .fx-now .fx-now-p{fill:#7ff0b4;font-size:14px;letter-spacing:.5px}
 .fx-leg-n{font-style:normal;color:#8fa6c4;font-weight:700;margin-left:14px;font-size:.9em}
+.visit-hide{background:transparent;border-color:#d9b858;color:#6b4e00;font-weight:700;white-space:nowrap}
+.visit-fab{position:fixed;right:14px;bottom:14px;z-index:9999;width:34px;height:34px;border-radius:50%;border:1px solid rgba(120,130,145,.35);background:rgba(255,255,255,.55);color:#5d6f83;font-size:15px;line-height:1;cursor:pointer;opacity:.35;transition:opacity .15s;backdrop-filter:blur(4px)}
+.visit-fab:hover,.visit-fab:focus-visible{opacity:1}
+@media print{.visit-fab{display:none}}

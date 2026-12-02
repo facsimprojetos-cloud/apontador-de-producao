@@ -249,10 +249,11 @@ const accCheio=e=>!!e.limite&&accAtivos(e)>=Number(e.limite);
 const accUsoTxt=e=>e.limite?`<b>${fNum(accAtivos(e))}</b> de <b>${fNum(e.limite)}</b> acessos ativos em uso`:`<b>${fNum(accAtivos(e))}</b> acesso(s) ativo(s) · sem limite definido`;
 function senhaForte(){const c='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';let s='';const r=new Uint32Array(10);(window.crypto||{}).getRandomValues?.(r);for(let i=0;i<10;i++)s+=c[(r[i]||Math.floor(Math.random()*1e9))%c.length];return s+'!'+(r[0]%90+10)}
 function acessos(){
- const head=title('Gestão de acessos','Empresas, usuários e perfis de acesso ao sistema.');
+ const head=title('Gestão de acessos',data.donoPlataforma&&!data.visitando?'Empresas, usuários e perfis de acesso ao sistema.':'Usuários e perfis de acesso da empresa.');
  if(data.perfil!=='admin'&&!data.donoPlataforma)return head+'<div class="notice">Somente administradores gerenciam acessos.</div>';
  if(!accData){loadAcessos();return head+`<div class="card"><p class="muted">${accErr?esc(accErr):'Carregando acessos…'}</p>${accErr?'<button class="btn" data-action="acc-recarregar">Tentar de novo</button>':''}</div>`;}
- const dono=accData.dono,emps=accData.empresas||[];
+ // dentro da empresa de um cliente, a FACSIM vê só o que o administrador dele vê
+ const fora=!!(data.visitando&&data.donoPlataforma),dono=accData.dono&&!fora,alvo=String(data.empresa?.id||accData.minhaEmpresa||''),emps=(accData.empresas||[]).filter(e=>!fora||String(e.id)===alvo);
  const s=dono?(sub.acessos||'usuarios'):'usuarios';
  const tabs=dono?`<nav class="subtabs" role="tablist" aria-label="Seções de acessos">${[['usuarios','Usuários'],['empresas','Empresas']].map(([k,l])=>`<button type="button" role="tab" class="subtab ${s===k?'active':''}" data-sub="${k}" aria-selected="${s===k}">${l}</button>`).join('')}</nav>`:'';
  return head+tabs+(s==='empresas'?accEmpresasView(emps):accUsuariosView(emps,dono));
@@ -305,10 +306,15 @@ function accEmpresaModal(e){
 /* ===== FACSIM dentro de uma empresa cliente ===== */
 function visitBar(){
  let bar=$('#visitBar');const on=!!(data.visitando&&data.donoPlataforma);
- document.body.classList.toggle('visitando',on);
+ let discreto=false;try{discreto=sessionStorage.getItem('gut-visita-discreta')==='1'}catch(_){}
+ document.body.classList.toggle('visitando',on&&!discreto);
+ let fab=$('#visitFab');
+ if(!on||!discreto)fab?.remove();
+ if(on&&discreto){bar?.remove();if(!fab){fab=document.createElement('button');fab.type='button';fab.id='visitFab';fab.className='visit-fab';fab.dataset.action='visita-mostrar';document.body.appendChild(fab);}
+  fab.title='Modo apresentação ligado. Clique para mostrar o aviso e o botão de voltar.';fab.setAttribute('aria-label',fab.title);fab.textContent='↩';return;}
  if(!on){bar?.remove();return;}
  if(!bar){bar=document.createElement('div');bar.id='visitBar';bar.className='visit-bar';bar.setAttribute('role','status');$('.topbar')?.after(bar);}
- bar.innerHTML=`<span class="visit-dot" aria-hidden="true"></span><span>Você está dentro da empresa <b>${esc(data.empresa?.nome||'')}</b> com acesso completo. Tudo o que fizer aqui grava nesta empresa.</span><button type="button" class="btn btn-sm visit-back" data-action="voltar-empresa">↩ Voltar para ${esc(data.empresaPropria?.nome||'FACSIM')}</button>`;
+ bar.innerHTML=`<span class="visit-dot" aria-hidden="true"></span><span>Você está dentro da empresa <b>${esc(data.empresa?.nome||'')}</b> com acesso completo. Tudo o que fizer aqui grava nesta empresa.</span><button type="button" class="btn btn-sm visit-hide" data-action="visita-ocultar" title="Esconde este aviso para gravar vídeo ou mostrar a tela ao cliente">Modo apresentação</button><button type="button" class="btn btn-sm visit-back" data-action="voltar-empresa">↩ Voltar para ${esc(data.empresaPropria?.nome||'FACSIM')}</button>`;
 }
 async function trocarEmpresa(id,nome){
  try{const r=await window.GUT_API.visitarEmpresa(id||null);accData=null;page='lancamentos';sub.acessos='usuarios';
@@ -373,7 +379,9 @@ function accClick(action,el){
   case 'imp-gravar':impGravar();return true;
   case 'acc-recarregar':accData=null;accErr='';loadAcessos(true);render();return true;
   case 'acc-gerar-senha':{const i=$('#accSenha');if(i)i.value=senhaForte();return true;}
-  case 'voltar-empresa':trocarEmpresa(null);return true;
+  case 'voltar-empresa':try{sessionStorage.removeItem('gut-visita-discreta')}catch(_){}trocarEmpresa(null);return true;
+  case 'visita-ocultar':try{sessionStorage.setItem('gut-visita-discreta','1')}catch(_){}visitBar();toast('Modo apresentação: o aviso sumiu. Para voltar, use o botão ↩ no canto inferior direito.');return true;
+  case 'visita-mostrar':try{sessionStorage.removeItem('gut-visita-discreta')}catch(_){}visitBar();return true;
   case 'acc-entrar':{const e=accData.empresas.find(x=>x.id===el.dataset.id);trocarEmpresa(el.dataset.id,e?.nome);return true;}
   case 'acc-ver-usuarios':accEmpresa=el.dataset.id;sub.acessos='usuarios';render();return true;
   case 'acc-empresa-ativo':{const on=el.dataset.on==='1',e=accData.empresas.find(x=>x.id===el.dataset.id);
