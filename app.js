@@ -2037,6 +2037,10 @@ function faturamentoAba() {
   const porCli = agrupa(x => nomeCliente(x.c) || 'Sem cliente'), porProd = agrupa(x => byId('produtos', x.c.produto)?.nome || '—');
   const dias = agrupa(x => x.data).sort((a, b) => a[0].localeCompare(b[0])), maxDia = Math.max(1, ...dias.map(d => d[1].valor));
   const [y, mm] = fatMes.split('-').map(Number), diasUteis = (() => { let n = 0; for (let d = 1; d <= new Date(y, mm, 0).getDate(); d++) { const w = new Date(y, mm - 1, d).getDay(); if (w && w < 6) n++; } return n; })();
+  const desp = Number(((data.despesas || []).find(d => d.mes === fatMes) || {}).valor || 0), pctBE = desp ? Math.round(tot * 100 / desp) : 0;
+  const beCard = `<section class="card be-card"><div class="be-head"><div><h3 class="card-title">Ponto de equilíbrio do mês</h3><p class="muted-small">Despesa fixa total do mês (salários, aluguel, energia, impostos…). O faturamento precisa cobrir esse valor; o painel da TV mostra a linha subindo até bater nele.</p></div>
+    ${data.perfil === 'admin' ? `<form class="be-form" data-type="despesa_mes" id="beForm" novalidate><label class="sr-only" for="beValor">Despesa fixa do mês</label><div class="input-suf pre"><span>R$</span><input class="input" id="beValor" name="valor" inputmode="decimal" value="${desp ? esc(moedaInput(desp)) : ''}" placeholder="0,00"></div><button type="submit" class="btn btn-primary">Salvar despesa</button></form>` : `<b>${desp ? brl(desp) : 'Não informada'}</b>`}</div>
+    ${desp ? `<div class="be-prog"><span class="bar"><i class="${tot >= desp ? 'ok' : ''}" style="width:${Math.min(100, pctBE)}%"></i></span><small><b>${pctBE}%</b> · ${brl(tot)} de ${brl(desp)} ${tot >= desp ? `— equilíbrio atingido, ${brl(tot - desp)} acima da despesa` : `— faltam ${brl(desp - tot)}`}</small></div>` : '<p class="muted-small">Informe a despesa para ver quanto falta para o equilíbrio.</p>'}</section>`;
   const tabela = (tit, rows, col) => `<section class="card fat-card"><h3 class="card-title">${tit}</h3>${rows.length ? `<div class="table-wrap"><table class="table fat-table"><thead><tr><th>${col}</th><th class="num">Peças prontas*</th><th class="num">Faturado</th><th class="num">%</th></tr></thead><tbody>${rows.map(([k, o]) => `<tr><td>${esc(k)}</td><td class="num">${fNum(Math.round(o.pecas))}</td><td class="num"><b>${brl(o.valor)}</b></td><td class="num">${tot ? Math.round(o.valor * 100 / tot) : 0}%</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted-small">Nada faturado neste mês.</p>'}</section>`;
   return `<div class="acc-bar"><label class="acc-emp-pick"><span>Mês</span><input class="input" type="month" id="fatMes" value="${esc(fatMes)}"></label>
     <span class="muted-small">Cada operação apontada no lote vale a fração do tempo dela no produto. Ex.: operação com 25% do tempo de uma peça de R$ 10,00 fatura R$ 2,50 por peça.</span></div>
@@ -2045,6 +2049,7 @@ function faturamentoAba() {
     <div class="kpi"><span class="kpi-label">Média por dia útil</span><div class="kpi-value kpi-money">${brl(dias.length ? tot / dias.length : 0)}</div><span class="kpi-sub">${dias.length} dia(s) com produção · ${diasUteis} úteis no mês</span></div>
     <div class="kpi"><span class="kpi-label">A faturar em aberto</span><div class="kpi-value kpi-money">${brl(aFat)}</div><span class="kpi-sub">${fNum(abertos.length)} lote(s) não entregues</span></div>
     <div class="kpi ${semValor.length ? 'kpi-warn' : ''}"><span class="kpi-label">Lotes sem valor</span><div class="kpi-value">${fNum(semValor.length)}</div><span class="kpi-sub">${semValor.length ? 'informe o valor para entrar no faturamento' : 'todos os lotes em aberto têm valor'}</span></div></div>
+   ${beCard}
    ${dias.length ? `<section class="card fat-card"><h3 class="card-title">Faturamento por dia</h3><div class="fat-dias">${dias.map(([d, o]) => `<div class="fat-dia" title="${esc(fDate(d))}: ${esc(brl(o.valor))}"><span class="fat-bar" style="height:${Math.max(4, Math.round(o.valor * 100 / maxDia))}%"></span><small>${esc(d.slice(8, 10))}</small></div>`).join('')}</div></section>` : ''}
    <div class="fat-grid">${tabela('Por cliente', porCli, 'Cliente')}${tabela('Por produto', porProd, 'Produto')}</div>
    <p class="muted-small">* Peças prontas equivalentes: o faturado dividido pelo valor da peça. Só entram apontamentos vinculados a um lote (bipe ou OP digitada) e lotes com valor informado.</p>`;
@@ -2229,8 +2234,14 @@ async function corteSubmit(form, type, button) {
       closeModal(); await loadData();
       if (novo && cliVoltarLote) { cliVoltarLote = false; sub.corte = 'lotes'; corteForm.clienteId = r?.id || ''; aplicarPrazoPadrao(); render(); }
       toast(novo ? `Cliente ${g('nome')} cadastrado.` : 'Cliente atualizado.');
+    } else if (type === 'despesa_mes') {
+      const raw = String(form.valor.value || '').trim(), v = raw ? numBR(raw) : '';
+      if (raw && !(v >= 0)) throw Error('Valor inválido. Use, por exemplo, 45.000,00.');
+      if (button) { button.disabled = true; button.textContent = 'Salvando...'; }
+      await window.GUT_API.despesa(fatMes, raw ? String(v) : '');
+      await loadData(); toast(raw ? `Despesa de ${fatMes.slice(5, 7)}/${fatMes.slice(0, 4)} salva: ${brl(v)}.` : 'Despesa do mês removida.');
     } else if (type === 'corte_ver') { closeModal(); }
-  } catch (e) { toast('Não foi possível gravar: ' + (e.message || String(e))); if (button) { button.disabled = false; button.textContent = type === 'corte_novo' ? 'Receber lote e gerar etiqueta' : type === 'corte_cliente' ? 'Salvar cliente' : 'Salvar alterações'; } }
+  } catch (e) { toast('Não foi possível gravar: ' + (e.message || String(e))); if (button) { button.disabled = false; button.textContent = type === 'corte_novo' ? 'Receber lote e gerar etiqueta' : type === 'corte_cliente' ? 'Salvar cliente' : type === 'despesa_mes' ? 'Salvar despesa' : 'Salvar alterações'; } }
 }
 
 /* ---------- etiquetas para imprimir ---------- */
@@ -2391,9 +2402,9 @@ document.addEventListener('change', ev => {
     render(); setTimeout(() => $('#cProd')?.focus(), 0); }
 });
 document.addEventListener('submit', ev => {
-  const f = ev.target; if (f?.id !== 'corteForm') return;
+  const f = ev.target; if (f?.id !== 'corteForm' && f?.id !== 'beForm') return;
   ev.preventDefault(); ev.stopImmediatePropagation();
-  corteSubmit(f, 'corte_novo', f.querySelector('[type=submit]'));
+  corteSubmit(f, f.id === 'beForm' ? 'despesa_mes' : 'corte_novo', f.querySelector('[type=submit]'));
 }, true);
 let cliVoltarLote = false;
 const numBR = x => { const t = String(x ?? '').trim(); if (!t) return NaN; return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); };

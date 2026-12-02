@@ -164,10 +164,10 @@ function updateClock(){
  if(node)node.textContent=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 }
 /* ===== Painéis 2 (gargalos) e 3 (peças prontas) e rodízio ===== */
-const PANELS=[[1,'PRODUÇÃO','bars'],[2,'PROCESSOS','gear'],[3,'GARGALOS','alert'],[4,'PEÇAS PRONTAS','box'],[5,'TENDÊNCIAS','trend'],[6,'QUALIDADE','meta']];
-const PANEL_FN={2:()=>panelProcessos(),3:()=>panelGargalos(),4:()=>panelProntas(),5:()=>panelTendencias(),6:()=>panelQualidade()};
+const PANELS=[[1,'PRODUÇÃO','bars'],[2,'PROCESSOS','gear'],[3,'GARGALOS','alert'],[4,'PEÇAS PRONTAS','box'],[5,'TENDÊNCIAS','trend'],[6,'QUALIDADE','meta'],[7,'FATURAMENTO','money']];
+const PANEL_FN={2:()=>panelProcessos(),3:()=>panelGargalos(),4:()=>panelProntas(),5:()=>panelTendencias(),6:()=>panelQualidade(),7:()=>panelFaturamento()};
 const CFG_KEY='gut_tv_cfg';
-const cfg={panel:1,rotate:false,secs:30,metric:'pecas',panels:[1,2,3,4,5,6],v:3,p1:{nivel:false,pessoa:'nome',tabela:'apontamentos',lateral:'funcionario'},scroll:{1:true,2:true,3:true,4:true,5:true,6:true}};
+const cfg={panel:1,rotate:false,secs:30,metric:'pecas',panels:[1,2,3,4,5,6,7],v:3,f7:true,p1:{nivel:false,pessoa:'nome',tabela:'apontamentos',lateral:'funcionario'},scroll:{1:true,2:true,3:true,4:true,5:true,6:true,7:false}};
 try{Object.assign(cfg,JSON.parse(localStorage.getItem(CFG_KEY)||'{}'))}catch(_){/* armazenamento indisponível */}
 if(cfg.v===2){cfg.v=3;if(Array.isArray(cfg.panels)&&!cfg.panels.includes(6))cfg.panels.push(6);if(cfg.scroll&&cfg.scroll[6]==null)cfg.scroll[6]=true;}
 if(cfg.v!==2&&cfg.v!==3){cfg.v=2;cfg.panels=[1,2,3,4,5,6];if(cfg.panel===3)cfg.panel=4;}
@@ -178,9 +178,10 @@ if(!cfg.p1.tabela)cfg.p1.tabela=cfg.p1.agrupar?'operacao':'apontamentos';
 if(!cfg.p1.lateral)cfg.p1.lateral=cfg.p1.semRanking?'oculto':'funcionario';
 if(!cfg.p1.pessoa)cfg.p1.pessoa='nome';
 delete cfg.p1.agrupar;delete cfg.p1.semRanking;
-if(!Array.isArray(cfg.panels)||!cfg.panels.length)cfg.panels=[1,2,3,4,5,6];
+if(!Array.isArray(cfg.panels)||!cfg.panels.length)cfg.panels=[1,2,3,4,5,6,7];
+if(!cfg.f7){cfg.f7=true;if(!cfg.panels.includes(7))cfg.panels.push(7);}
 if(!PANELS_OK(cfg.panel))cfg.panel=1;
-function PANELS_OK(n){return [1,2,3,4,5,6].includes(Number(n))}
+function PANELS_OK(n){return [1,2,3,4,5,6,7].includes(Number(n))}
 const saveCfg=()=>{try{localStorage.setItem(CFG_KEY,JSON.stringify(cfg))}catch(_){}};
 let rotTimer=null,rotElapsed=0;
 const toMin=t=>{const [h,m]=String(t||'0:0').split(':').map(Number);return (h||0)*60+(m||0)};
@@ -269,7 +270,8 @@ const ICO={
  trend:'<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
  users:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0112 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a5 5 0 016 6"/>',
  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
- wrench:'<path d="M14 6a4 4 0 005 5l-8 8a2 2 0 01-3-3z"/>'
+ wrench:'<path d="M14 6a4 4 0 005 5l-8 8a2 2 0 01-3-3z"/>',
+ money:'<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.8"/><path d="M6 9.5v5M18 9.5v5"/>'
 };
 const ico=(k,c='')=>`<svg class="nx-ico ${c}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICO[k]||''}</svg>`;
 const p1=v=>v==null?'—':fmt(v,1).replace(/,0$/,'')+'%';
@@ -475,6 +477,88 @@ function panelGargalos(){
    :'<div class="tvg-empty tvg-empty-big">Sem apontamentos no período. Ajuste os filtros.</div>'}
  </section><aside class="tvg-box tvg-side"><div class="tv-panel-header"><div><b>SUGESTÕES DE MOVIMENTAÇÃO</b><small>Quem sabe fazer o gargalo e está em operação com sobra</small></div></div><div class="tvg-sug-list">${sugestoes(stats,rows)}</div></aside></div>`;
 }
+/* ---------- Tela 7: FATURAMENTO × PONTO DE EQUILÍBRIO ---------- */
+const brl=(v,d=0)=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:d,maximumFractionDigits:d});
+const brlK=v=>{const a=Math.abs(v);return a>=1e6?'R$ '+fmt(v/1e6,1)+' mi':a>=1e3?'R$ '+fmt(v/1e3,a>=1e5?0:1)+' mil':brl(v)};
+const MESES=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
+const diaUtil=d=>{const w=new Date(d+'T12:00:00').getDay(),j=(data.jornada||[]).find(x=>Number(x.dia)===w);return j?j.ativo!==false:w>0&&w<6};
+function fatMes(mes){
+ const tempo=new Map(),tRota=p=>{if(!tempo.has(p))tempo.set(p,(data.roteiro||[]).filter(r=>r.produto===p&&r.ativo!==false).reduce((s,r)=>s+Number(r.tempo||0),0));return tempo.get(p)};
+ const vol=new Map();(data.cortes||[]).forEach(c=>(c.volumes||[]).forEach(v=>vol.set(String(v.id),c)));
+ const lanc=new Map((data.lancamentos||[]).map(l=>[String(l.id),l]));
+ const porDia=new Map(),porCli=new Map();let semValor=0;
+ (data.loteMov||[]).forEach(m=>{const l=lanc.get(String(m.l)),c=vol.get(String(m.v));if(!l||!c)return;const d=String(l.data).slice(0,10);if(d.slice(0,7)!==mes)return;
+  const r=byId('roteiro',l.roteiro),t=tRota(c.produto);if(!r||r.ativo===false)return;if(!Number(c.valorPeca)||!t){semValor+=Number(m.q||0);return;}
+  const v=Number(m.q||0)*Number(c.valorPeca)*Number(r.tempo||0)/t;porDia.set(d,(porDia.get(d)||0)+v);const k=c.cliente||'Sem cliente';porCli.set(k,(porCli.get(k)||0)+v);});
+ return {porDia,porCli,semValor};
+}
+function breakEvenChart(o){
+ const W=1000,H=360,L=104,R=34,T=34,B=44,N=o.dias.length,maxV=Math.max(1,o.despesa*1.18,o.fimProj*1.06,o.total*1.1);
+ const x=i=>L+i*(W-L-R)/Math.max(1,N-1),y=v=>T+(1-v/maxV)*(H-T-B),be=o.despesa?y(o.despesa):null;
+ const ticks=[0,1,2,3,4].map(i=>i*maxV/4);
+ const real=o.acum.slice(0,o.ate+1),pathR=real.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)).join(' ');
+ const areaR=real.length?pathR+` L${x(real.length-1).toFixed(1)} ${H-B} L${x(0).toFixed(1)} ${H-B} Z`:'';
+ const proj=o.proj.length?[`M${x(o.ate).toFixed(1)} ${y(o.acum[o.ate]).toFixed(1)}`].concat(o.proj.map(p=>`L${x(p.i).toFixed(1)} ${y(p.v).toFixed(1)}`)).join(' '):'';
+ const folgas=o.dias.map((d,i)=>d.util?'':`<rect x="${(x(i)-(W-L-R)/Math.max(1,N-1)/2).toFixed(1)}" y="${T}" width="${((W-L-R)/Math.max(1,N-1)).toFixed(1)}" height="${H-T-B}" class="fx-folga"/>`).join('');
+ const hoje=o.ate>=0&&o.corrente?`<line x1="${x(o.ate)}" x2="${x(o.ate)}" y1="${T}" y2="${H-B}" class="fx-hoje"/><text x="${x(o.ate)}" y="${T-10}" class="fx-hoje-t" text-anchor="middle">HOJE</text>`:'';
+ let mark='';
+ if(o.despesa&&o.cruza){const cx=x(o.cruza.i),cy=be,txt=(o.cruza.real?'EQUILÍBRIO DIA ':'PREVISÃO DIA ')+o.cruza.dia,w=txt.length*11+26,tx=Math.min(W-R-w/2,Math.max(L+w/2,cx)),ty=cy-30<T+6?cy+44:cy-22;
+  mark=`<circle cx="${cx}" cy="${cy}" r="13" class="fx-be-halo ${o.cruza.real?'ok':'prev'}"/><circle cx="${cx}" cy="${cy}" r="7" class="fx-be-dot ${o.cruza.real?'ok':'prev'}"/><g class="fx-be-tag ${o.cruza.real?'ok':'prev'}"><rect x="${tx-w/2}" y="${ty-22}" width="${w}" height="30" rx="8"/><text x="${tx}" y="${ty-1}" text-anchor="middle">${txt}</text></g>`;}
+ const ult=real.length?`<circle cx="${x(real.length-1)}" cy="${y(real[real.length-1])}" r="8" class="fx-dot"/>`:'';
+ const passo=N>20?Math.ceil(N/16):1;
+ return `<svg class="nx-svg fx-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Faturamento acumulado no mês e ponto de equilíbrio">
+ <defs><linearGradient id="fxLine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#29d8f4"/><stop offset="1" stop-color="#2ee883"/></linearGradient>
+  <linearGradient id="fxArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#29d8f4" stop-opacity=".38"/><stop offset="1" stop-color="#29d8f4" stop-opacity=".02"/></linearGradient>
+  <linearGradient id="fxLucro" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ee883" stop-opacity=".5"/><stop offset="1" stop-color="#2ee883" stop-opacity=".12"/></linearGradient>
+  <clipPath id="fxClip"><path d="${areaR||'M0 0'}"/></clipPath></defs>
+ ${folgas}
+ ${ticks.map(t=>`<line x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}" class="nx-grid"/><text x="${L-12}" y="${y(t)+5}" class="nx-axis" text-anchor="end">${brlK(t)}</text>`).join('')}
+ ${areaR?`<g clip-path="url(#fxClip)"><rect x="${L}" y="${be!=null?be:H}" width="${W-L-R}" height="${H}" fill="url(#fxArea)"/>${be!=null?`<rect x="${L}" y="${T-10}" width="${W-L-R}" height="${Math.max(0,be-T+10)}" fill="url(#fxLucro)"/>`:''}</g>`:''}
+ ${be!=null?`<line x1="${L}" x2="${W-R}" y1="${be}" y2="${be}" class="fx-be"/><text x="${L+10}" y="${be-10}" class="fx-be-t">PONTO DE EQUILÍBRIO · ${brl(o.despesa)}</text>`:''}
+ ${proj?`<path d="${proj}" class="fx-proj"/>`:''}
+ ${pathR?`<path d="${pathR}" class="fx-line"/>`:''}
+ ${hoje}${ult}${mark}
+ ${o.dias.map((d,i)=>i%passo===0||i===N-1?`<text x="${x(i)}" y="${H-14}" class="nx-axis nx-axis-x${d.util?'':' fx-folga-t'}" text-anchor="middle">${i+1}</text>`:'').join('')}
+ <line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" class="nx-base"/></svg>`;
+}
+async function editarDespesa(mes,atual){
+ const v=window.prompt(`Despesa fixa total de ${MESES[Number(mes.slice(5,7))-1].toLowerCase()} de ${mes.slice(0,4)} (salários, aluguel, energia, impostos…).\nEsse valor é o ponto de equilíbrio do gráfico. Deixe vazio para apagar.`,atual?String(atual).replace('.',','):'');
+ if(v===null)return;
+ try{await window.GUT_API.despesa(mes,v.replace(/[^\d,.-]/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'));await refresh();}
+ catch(e){window.alert('Não foi possível salvar: '+(e.message||e));}
+}
+function panelFaturamento(){
+ const ref=filters.fim||nowDate(),mes=ref.slice(0,7),[Y,M]=mes.split('-').map(Number),N=new Date(Y,M,0).getDate(),hj=nowDate(),corrente=hj.slice(0,7)===mes;
+ const {porDia,porCli,semValor}=fatMes(mes),desp=Number(((data.despesas||[]).find(d=>d.mes===mes)||{}).valor||0);
+ const dias=Array.from({length:N},(_,i)=>{const d=`${mes}-${String(i+1).padStart(2,'0')}`;return {d,util:diaUtil(d),v:porDia.get(d)||0}});
+ const ate=corrente?Number(hj.slice(8,10))-1:hj<mes?-1:N-1;
+ let s=0;const acum=dias.map(x=>s+=x.v),total=ate>=0?acum[ate]:0;
+ const uteisTot=dias.filter(x=>x.util).length,uteisPass=dias.slice(0,ate+1).filter((x,i)=>x.util&&(i<ate||x.v>0)).length;
+ const media=uteisPass?total/uteisPass:0,proj=[];let pv=total;
+ if(corrente)dias.forEach((x,i)=>{if(i>ate){if(x.util)pv+=media;proj.push({i,v:pv});}});
+ const fimProj=corrente?pv:total;
+ let cruza=null;
+ if(desp){const ir=acum.findIndex((v,i)=>i<=ate&&v>=desp);if(ir>=0)cruza={i:ir,dia:ir+1,real:true};else{const p=proj.find(p=>p.v>=desp);if(p)cruza={i:p.i,dia:p.i+1,real:false};}}
+ const metaDia=desp&&uteisTot?desp/uteisTot:0,pctBE=desp?total*100/desp:null,admin=data.perfil==='admin';
+ const btn=admin?`<button type="button" class="fx-edit" data-tv-despesa="${mes}" data-v="${desp||''}">✎ ${desp?'ALTERAR DESPESA':'INFORMAR DESPESA'}</button>`:'';
+ const k4=!desp?nk('calendar','PREVISÃO DO MÊS',brlK(fimProj),'cyan',uteisPass?`média ${brlK(media)}/dia útil`:'sem produção faturada'):
+  cruza?.real?nk('trophy','EQUILÍBRIO ATINGIDO','DIA '+cruza.dia,'green',corrente?`fecha o mês em ~${brlK(fimProj)}`:''):
+  cruza?nk('calendar','PREVISÃO DO EQUILÍBRIO','DIA '+cruza.dia,'yellow',`no ritmo de ${brlK(media)}/dia útil`):
+  nk('alert','NÃO ATINGE NO MÊS',brlK(fimProj),'red',corrente?`faltariam ${brlK(desp-fimProj)} no ritmo atual`:'faturamento abaixo da despesa');
+ const kpis=`<section class="nx-kpis nx-kpis4">
+  ${nk('money','FATURADO NO MÊS',brlK(total),'cyan',desp?`${fmt(pctBE,0)}% do ponto de equilíbrio`:`${uteisPass} de ${uteisTot} dias úteis já trabalhados`)}
+  ${nk('meta','PONTO DE EQUILÍBRIO',desp?brlK(desp):'—','yellow',desp?`despesa fixa · ${brlK(metaDia)}/dia útil`:'informe a despesa fixa do mês')}
+  ${desp?(total>=desp?nk('trend','LUCRO ACIMA DA DESPESA',brlK(total-desp),'green','tudo que entra agora é resultado'):nk('scale','FALTA PARA O EQUILÍBRIO',brlK(desp-total),'red',uteisTot-uteisPass>0&&corrente?`${brlK((desp-total)/Math.max(1,uteisTot-uteisPass))}/dia útil restante`:'')):nk('scale','DIAS ÚTEIS',`${uteisPass}/${uteisTot}`,'cyan','trabalhados no mês')}
+  ${k4}</section>`;
+ if(!total&&!proj.length&&!desp)return kpis+box('money','FATURAMENTO × PONTO DE EQUILÍBRIO',MESES[M-1]+' '+Y,empty('Sem faturamento neste mês. O faturamento vem dos apontamentos bipados nos lotes que têm valor por peça.'+(admin?'<br><br>'+btn:'')));
+ const leg=`<span class="fx-leg"><i class="fx-lg-r"></i>REALIZADO${corrente?'<i class="fx-lg-p"></i>PROJEÇÃO':''}${desp?'<i class="fx-lg-b"></i>DESPESA FIXA':''}</span>${btn}`;
+ const maxD=Math.max(1,metaDia*1.25,...dias.map(x=>x.v)),diasAte=dias.slice(0,Math.max(0,ate)+1);
+ const barras=`<div class="fx-bars">${diasAte.map((x,i)=>`<div class="fx-bar-c${x.util?'':' folga'}" title="${shortDate(x.d)}: ${brl(x.v)}"><span class="fx-bv">${x.v?brlK(x.v).replace('R$ ',''):''}</span><i class="fx-bar ${metaDia&&x.util?(x.v>=metaDia?'ok':'baixo'):''}" style="height:${Math.max(x.v?3:0,x.v/maxD*100)}%"></i><small>${i+1}</small></div>`).join('')}${metaDia?`<b class="fx-meta-line" style="bottom:calc(${metaDia/maxD*100}% * .82 + 22px)"><em>META/DIA ${brlK(metaDia)}</em></b>`:''}</div>`;
+ const cl=[...porCli.entries()].sort((a,b)=>b[1]-a[1]),mxC=Math.max(1,...cl.map(c=>c[1]));
+ const clientes=cl.length?`<div class="nx-hbars fx-cli">${cl.slice(0,8).map(([n,v],i)=>`<div class="nx-hrow"><span class="nx-hn">${i+1}</span><b class="nx-hname" title="${escapeHtml(n)}">${escapeHtml(n)}</b><div class="nx-htrack"><i class="nx-hbar nx-green" style="width:${Math.max(3,v/mxC*100)}%"></i></div><span class="nx-hval">${brlK(v)}</span></div>`).join('')}</div>`:empty('Sem faturamento por cliente no mês.');
+ return kpis+`<div class="fx-grid">${box('trend','FATURAMENTO ACUMULADO × PONTO DE EQUILÍBRIO',MESES[M-1]+' '+Y,`<div class="fx-chart-top">${leg}</div>`+breakEvenChart({dias,acum,ate,proj,despesa:desp,total,fimProj,cruza,corrente}),'fx-main')}
+  <div class="fx-row">${box('bars','FATURAMENTO POR DIA',metaDia?'META/DIA = DESPESA ÷ DIAS ÚTEIS':'',barras)}${box('users','FATURAMENTO POR CLIENTE',semValor?fmt(semValor)+' PÇ SEM VALOR':'',clientes)}</div></div>`;
+}
 function scrollBtnTxt(){return '↕ ROLAGEM '+(cfg.scroll[cfg.panel]?'LIGADA':'DESLIGADA')}
 function panelTabs(){return `<div class="tv-panels">${PANELS.map(([n,l,ic])=>`<button type="button" class="tv-panel-tab${cfg.panel===n?' on':''}${cfg.panels.includes(n)?'':' off-rot'}" data-tv-panel="${n}">${ico(ic)}${n}. ${l}</button>`).join('')}<button type="button" id="tvScrollBtn" class="tv-scroll-btn${cfg.scroll[cfg.panel]?' on':''}" data-tv-scroll title="Rola sozinho as listas desta tela, de cima para baixo e de volta">${scrollBtnTxt()}</button></div>
  <div class="tv-rot-ctrl"><label class="tv-rotate"><input type="checkbox" id="tvRotOn" ${cfg.rotate?'checked':''}> RODÍZIO</label><label class="tv-rotate">A CADA <input type="number" id="tvRotSecs" min="10" max="600" step="5" value="${cfg.secs}"> S</label>
@@ -517,7 +601,7 @@ function updateUi(){
  const fs=document.getElementById('tvFilterSummary');if(fs)fs.textContent=filterSummary();
  if(sync)sync.textContent=lastError?lastError:lastUpdated?'Atualizado às '+lastUpdated.toLocaleTimeString('pt-BR'):'Sincronizando com o Supabase';
  guardarRolagem();
- for(const n of [2,3,4,5,6]){const el=document.getElementById('tvP'+n);if(el)el.innerHTML=cfg.panel===n?PANEL_FN[n]():'';}
+ for(const n of [2,3,4,5,6,7]){const el=document.getElementById('tvP'+n);if(el)el.innerHTML=cfg.panel===n?PANEL_FN[n]():'';}
  restaurarRolagem();
  updateClock();
  requestAnimationFrame(fitKpis);
@@ -559,7 +643,7 @@ function template(incoming){
  '<div class="tv-content-grid'+(lateralModo()==='oculto'?' no-rank':'')+'" id="tvGrid1"><section class="tv-table-box"><div class="tv-panel-header"><div><b id="tvTblTitle">'+tituloTabela()+'</b><small id="tvTblSub">'+subTabela()+'</small></div><span id="tvRowCount">'+fmt(rows.length)+' apontamento(s)</span></div><div id="tvOpts">'+optsHtml()+'</div>'+
  '<div class="tv-table-scroll"><table class="tv-data-table"><thead id="tvHead">'+headHtml()+'</thead><tbody id="tvRows">'+rowsHtml(rows)+'</tbody></table></div></section>'+
  '<aside class="tv-ranking-box"><div class="tv-panel-header"><div><b id="tvRankTitle">'+(DIM[lateralModo()]||DIM.funcionario).titulo+'</b><small>Eficiência acumulada no período</small></div><span id="tvRankCount"></span></div><div id="tvRanking" class="tv-ranking-scroll">'+rankings(rows)+'</div></aside></div></div>'+
- [2,3,4,5,6].map(n=>'<div class="tv-p tv-p'+n+'" id="tvP'+n+'">'+(cfg.panel===n?PANEL_FN[n]():'')+'</div>').join('')+
+ [2,3,4,5,6,7].map(n=>'<div class="tv-p tv-p'+n+'" id="tvP'+n+'">'+(cfg.panel===n?PANEL_FN[n]():'')+'</div>').join('')+
  '<footer class="tv-bottom"><span>FACSIM • GESTÃO INDUSTRIAL</span><span>Peça pronta = apontamento da operação final · Processos, Gargalos e Peças prontas usam o fluxo inteiro (ignoram filtro de funcionário e processo)</span><span id="tvLastSync">Sincronizando com o Supabase</span></footer></section>';
 }
 async function refresh(){
@@ -654,6 +738,8 @@ document.addEventListener('click',ev=>{
   if(pb.dataset.tvPanel){cfg.panel=Number(pb.dataset.tvPanel);rotElapsed=0;}else cfg.metric=pb.dataset.tvMetric;
   saveCfg();applyPanel();updateUi();return;
  }
+ const dsp=ev.target.closest('[data-tv-despesa]');
+ if(dsp&&active){editarDespesa(dsp.dataset.tvDespesa,dsp.dataset.v);return;}
  const button=ev.target.closest('[data-tv-action]');
  if(!button||!active)return;
  const action=button.dataset.tvAction;

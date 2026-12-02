@@ -23,6 +23,7 @@
     async load() { return unwrap(await client.rpc('apontador_carregar',{})); },
     async save(type, payload) { return unwrap(await client.rpc('apontador_salvar',{p_tipo:type,p_dados:payload})); },
     async corte(acao, dados) { return unwrap(await client.rpc('apontador_corte',{p_acao:acao,p_dados:dados})); },
+    async despesa(mes, valor, obs) { return unwrap(await client.rpc('apontador_despesa_salvar',{p_mes:mes,p_valor:valor==null?'':String(valor),p_obs:obs||null})); },
     async cliente(acao, dados) { return unwrap(await client.rpc('apontador_cliente',{p_acao:acao,p_dados:dados})); },
     async lancamento(acao, dados) { return unwrap(await client.rpc('apontador_lancamento',{p_acao:acao,p_dados:dados})); },
     async ordemFuncionarios(ids) { return unwrap(await client.rpc('apontador_funcionarios_ordem',{p_ids:ids})); },
