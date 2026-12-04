@@ -865,7 +865,7 @@ function paintPreview(){
  const raw=String($('#entryRealizado')?.value??'').trim(),done=Number(raw);
  const meta=p?.meta,eff=meta&&raw!==''?done*100/meta:null;
  el.innerHTML=`<div><strong>Tempo</strong><b>${p?.segundos?fNum(p.segundos,1)+' s':'—'}</b><small>${p?.fonte?(p.fonte==='individual'?'Individual':'Padrão')+(p.nivel?' · nível '+esc(p.nivel):''):'Escolha a operação'}</small></div>`+
- `<div><strong>Meta</strong><b>${meta!=null?fNum(meta):'—'}</b><small>${p?.minutos?fNum(p.minutos)+' min':'Verifique o horário'}</small></div>`+
+ `<div><strong>Meta</strong><b>${meta!=null?fNum(meta):'—'}</b><small>${p?.minutos?fNum(p.minutos)+' min':'Verifique o horário'}</small>${canEdit()&&entry.funcionario&&entry.roteiro?'<button type="button" class="meta-edit" data-action="ajustar-meta">✎ Ajustar meta</button>':''}</div>`+
  `<div><strong>Eficiência</strong><b class="${eff==null?'':eff>=100?'ok':eff>=85?'mid':'low'}">${pct(eff)}</b><small>${p?.final?'Operação final ✓':'&nbsp;'}</small></div>`;
 }
 function schedulePreview(){
@@ -1163,15 +1163,17 @@ function niveis(){
   (rows||'<p class="muted-small op-empty">Nenhuma operação marcada. Use “Editar operações” para escolher o que este funcionário faz.</p>')+'</section>';
  }).join('')+'</div>';
 }
-function reviseOp(fid,rid){
+function reviseOp(fid,rid,origem){
  const f=byId('funcionarios',fid),r=byId('roteiro',rid);
  if(!f||!r){toast('Operação não encontrada.');return;}
- const t=timeFor(fid,rid),seg=t?.segundos??r.tempo;
- showModal('Tempo individual e nível',esc(f.nome)+' · '+esc(opLabel(r)),
- `<div class="form-grid"><input type="hidden" name="funcionario" value="${esc(fid)}"><input type="hidden" name="produto" value="${esc(r.produto)}"><input type="hidden" name="processo" value="${esc(r.processo)}"><input type="hidden" name="roteiro" value="${esc(rid)}">`+
+ const t=timeFor(fid,rid),seg=t?.segundos??r.tempo,doLanc=origem==='apontar';
+ const metaH=seg>0?Math.round(3600/seg*10)/10:'';
+ showModal(doLanc?'Ajustar meta individual':'Tempo individual e nível',esc(f.nome)+' · '+esc(opLabel(r)),
+ `<div class="form-grid"><input type="hidden" name="funcionario" value="${esc(fid)}"><input type="hidden" name="produto" value="${esc(r.produto)}"><input type="hidden" name="processo" value="${esc(r.processo)}"><input type="hidden" name="roteiro" value="${esc(rid)}"><input type="hidden" name="origem" value="${esc(origem||'')}">`+
+ `<div class="field"><label for="revMetaH">Meta por hora (peças)</label><input class="input" type="number" inputmode="decimal" min="0.1" step="0.1" id="revMetaH" value="${esc(metaH)}"><small class="muted-small">Padrão da operação: ${fNum(3600/r.tempo,1)} pç/h</small></div>`+
  inputField('segundos','Tempo individual (segundos/peça)','number',seg,'min="0.001" step="0.001"')+
  '<div class="field"><label for="nivel">Nível <small>(opcional — pode definir depois)</small></label><select class="select" id="nivel" name="nivel"><option value="">Sem nível definido</option>'+data.niveis.map(n=>'<option value="'+esc(n.id)+'" '+(String(t?.nivel??'')===String(n.id)?'selected':'')+'>'+esc(n.nome)+'</option>').join('')+'</select></div>'+
- `<div class="field full"><label for="motivo">Motivo da revisão</label><input class="input" name="motivo" id="motivo" value="Meta individual" required></div></div>`+
+ `<div class="field full"><label for="motivo">Motivo da revisão</label><input class="input" name="motivo" id="motivo" value="${doLanc?'Ajuste da meta no lançamento':'Meta individual'}" required></div></div>`+
  `<div class="modal-tip" style="margin-top:14px">Tempo padrão do roteiro: ${fNum(r.tempo,1)} s. ${t?'Atual: '+fNum(t.segundos,1)+' s'+(t.nivel?', '+esc(nivelNome(t.nivel)):', sem nível')+' (desde '+esc(fDate(t.alteradoEm))+').':'Hoje usa o tempo padrão.'} A revisão vale para os apontamentos com data de hoje em diante, em qualquer horário do dia. Apontamentos já registrados mantêm a meta com que foram gravados.</div>`,
  'Salvar nova versão','time');
 }
@@ -1670,7 +1672,8 @@ async function handleSubmit(ev){
      if(!(Number(v('segundos'))>0))throw Error('O tempo deve ser positivo.');
      payload={funcionario:v('funcionario'),produto:v('produto'),processo:v('processo'),
        nivel:v('nivel'),segundos:Number(v('segundos')),motivo:v('motivo'),roteiro:v('roteiro')};
-     page='niveis';sub.niveis='tempos';
+     if(v('origem')==='apontar')msg='Meta individual ajustada: '+fNum(3600/payload.segundos,1)+' peças/hora.';
+     else{page='niveis';sub.niveis='tempos';}
    }else throw Error('Tipo de cadastro não reconhecido.');
    const res=await window.GUT_API.save(formType,payload);
    if(formType==='final_operation'&&payload.retroativo)msg='Operação final salva. '+fNum(res?.afetados||0)+' apontamento(s) reclassificado(s).';
@@ -1713,6 +1716,7 @@ function action(name,el){
  case 'editar-tempo-padrao':editRouteTime(id);break;
  case 'ver-tempos':rotProd=id;sub.produtos='tempos';render();break;
  case 'revisar-op':reviseOp(el.dataset.func,el.dataset.rot);break;
+  case 'ajustar-meta':if(canEdit()&&entry.funcionario&&entry.roteiro)reviseOp(entry.funcionario,entry.roteiro,'apontar');break;
  case 'toggle-slot':toggleSlot(id,el.dataset.ativo);break;
  case 'ver-funcionario':filters={...emptyFilters(),funcionario:id};filtersOpen=true;goTo('lancamentos','historico');break;
  case 'limpar-filtros':filters=emptyFilters();render();break;
@@ -1795,6 +1799,8 @@ document.addEventListener('input',ev=>{
  if(ev.target.id==='accBusca'){accBusca=ev.target.value;const pos=ev.target.selectionStart;render();const el=$('#accBusca');if(el){el.focus();el.setSelectionRange(pos,pos)}return;}
  if(ev.target.id==='employeeSearch'){search=ev.target.value;const pos=ev.target.selectionStart;render();const el=$('#employeeSearch');el.focus();el.setSelectionRange(pos,pos)}
  if(ev.target.id==='entryRealizado'){entry.realizado=ev.target.value;paintPreview();if((entry.volumes||[]).length===1){const box=document.querySelector('.bipe-box');if(box){const tmp=document.createElement('div');tmp.innerHTML=bipeBar();try{box.replaceWith(tmp.firstElementChild);}catch(_){}}}}
+ if(ev.target.id==='revMetaH'){const n=Number(ev.target.value),s=$('#modal input[name="segundos"]');if(s&&n>0)s.value=Math.round(3600/n*1000)/1000;}
+ if(ev.target.closest?.('#modal')&&ev.target.name==='segundos'){const n=Number(ev.target.value),m=$('#revMetaH');if(m&&n>0)m.value=Math.round(3600/n*10)/10;}
  if(ev.target.id==='consPecas')entry.consPecas=ev.target.value;
  if(['ausInicio','ausFim','colInicio','colFim'].includes(ev.target.id)){entry[ev.target.id]=ev.target.value;
    const m=$('#ausMin');if(m){const n=minutosAusencia(entry.ausInicio,entry.ausFim,entry.data);m.textContent=n?hhmm(n)+' de ausência (sem contar o intervalo)':'Informe o horário em que a pessoa não trabalhou.';}
